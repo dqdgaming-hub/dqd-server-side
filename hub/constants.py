@@ -16,5 +16,8 @@ BOOKING_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 BOOKING_CODE_LENGTH = 6
 
 
+# Largest group for one booking (games, events, the theatre). Combo packs keep their own size, never above this.
+BOOKING_MAX_PLAYERS = 10
+
 # WhatsApp booking popup
-WHATSAPP_MAX_PEOPLE = 10
+WHATSAPP_MAX_PEOPLE = BOOKING_MAX_PLAYERS

@@ -376,7 +376,7 @@ class LiveCafeTests(Base):
         self.assertEqual(pub["summary"]["available"], pub["summary"]["total"] - 1)
         # duplicate session blocked, capacity + mode validated
         self.assertEqual(self.act(auth, "PS5-01", "start", players=1).status_code, 400)
-        self.assertEqual(self.act(auth, "PS5-02", "start", players=9).status_code, 400)
+        self.assertEqual(self.act(auth, "PS5-02", "start", players=11).status_code, 400)  # groups up to 10
         self.assertEqual(self.act(auth, "PS5-02", "start", players=1, mode="simulator").status_code, 400)
         self.assertEqual(self.act(auth, "PS5-01", "maintenance").status_code, 400)  # must end the session first
         r = self.act(auth, "PS5-01", "end")
@@ -874,3 +874,59 @@ class EmailQuotaTests(Base):
         self.assertEqual((b.status, b.emailed, len(mail.outbox)), ("sent", 5, 5))
         self.assertEqual(len({m.to[0] for m in mail.outbox}), 5)
         self.assertTrue(mail_quota.remaining("bulk") >= 0)
+
+
+@override_settings(GOOGLE_PLACES_API_KEY="test-key", GOOGLE_PLACE_ID="ChIJtest")
+class GoogleReviewsTests(TestCase):
+    def test_reviews_page_reads_places_api_new_and_caches(self):
+        from unittest import mock
+
+        cache.clear()
+        body = {"displayName": {"text": "DQD Gaming Hub"}, "rating": 4.8, "userRatingCount": 212, "googleMapsUri": "https://maps.google.com/?cid=1",
+                "reviews": [{"rating": 5, "text": {"text": "Adipoli place!"}, "relativePublishTimeDescription": "a week ago",
+                             "publishTime": "2026-11-20T10:00:00Z", "authorAttribution": {"displayName": "Anu", "photoUri": "https://x/p.jpg"}}]}
+        resp = mock.Mock(ok=True, status_code=200, json=lambda: body)
+        with mock.patch("requests.get", return_value=resp) as get:
+            g = self.client.get("/api/reviews").json()["google"]
+            self.client.get("/api/reviews")  # second view comes from the cache
+        self.assertEqual(get.call_count, 1)
+        url, kwargs = get.call_args[0][0], get.call_args[1]
+        self.assertEqual(url, "https://places.googleapis.com/v1/places/ChIJtest")
+        self.assertEqual(kwargs["headers"]["X-Goog-Api-Key"], "test-key")
+        self.assertEqual((g["rating"], g["total"], g["reviews"][0]["author"], g["reviews"][0]["text"]), (4.8, 212, "Anu", "Adipoli place!"))
+
+    def test_google_error_falls_back_quietly(self):
+        from unittest import mock
+
+        cache.clear()
+        bad = mock.Mock(ok=False, status_code=403, text="API not enabled")
+        with mock.patch("requests.get", return_value=bad):
+            r = self.client.get("/api/reviews")
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json()["google"])  # on-site reviews still show
+
+
+
+class GroupSizeTests(Base):
+    def test_groups_up_to_ten_on_any_free_screen(self):
+        auth = self.login("player@dqd.test")
+        self.assertEqual(self.book(auth, hour=18, players=10).status_code, 201)  # game max_players is 4, screens seat 4
+        r = self.book(auth, hour=19, players=11)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("10", r.json()["errors"]["players"])
+
+    def test_live_place_takes_a_group_of_ten(self):
+        from hub.models import LiveStation
+
+        st = LiveStation.objects.get(code="PS5-02")
+        st.status = "available"
+        st.save()
+        site = SiteSetting.get()
+        h = timezone.localtime().hour
+        site.open_hour, site.close_hour = (h - 2) % 24, (h + 3) % 24
+        site.save()
+        sa = self.login("boss@dqd.test")
+        r = self.post("/api/admin/live/PS5-02/start", {"players": 10}, **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["players"], 10)
+        self.assertEqual(self.post("/api/admin/live/PS5-02/update", {"players": 11}, **sa).status_code, 400)

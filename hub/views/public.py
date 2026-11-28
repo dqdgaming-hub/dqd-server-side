@@ -1,3 +1,4 @@
+import logging
 from datetime import date as Date
 
 from django.conf import settings
@@ -24,6 +25,8 @@ from hub.services.logs import log
 from hub.services.net import client_ip, device_info
 from hub.services.phone import normalize_phone, whatsapp_link
 
+logger = logging.getLogger("hub")
+
 
 def site_info():
     hours = m.SiteSetting.get()
@@ -31,7 +34,7 @@ def site_info():
         "venue": settings.VENUE_NAME, "phone": settings.VENUE_PHONE, "address": settings.VENUE_ADDRESS,
         "whatsapp": settings.WHATSAPP_NUMBER, "open_hour": hours.open_hour, "close_hour": hours.close_hour,
         "max_hours": settings.BOOKING_MAX_HOURS,
-        "max_days_ahead": settings.BOOKING_MAX_DAYS_AHEAD, "points_per_hour": settings.LOYALTY_POINTS_PER_HOUR,
+        "max_days_ahead": settings.BOOKING_MAX_DAYS_AHEAD, "max_group": K.BOOKING_MAX_PLAYERS, "points_per_hour": settings.LOYALTY_POINTS_PER_HOUR,
         # Public OAuth web client id (not a secret) - served at runtime so it isn't baked into the JS bundle.
         "google_client_id": settings.GOOGLE_CLIENT_ID,
         "season": seasons.current(),
@@ -380,32 +383,46 @@ def feedback(request):
 
 
 # ───────────── reviews ─────────────
+GOOGLE_REVIEWS_KEY = "google-reviews"
+
+
+def fetch_google_reviews():
+    """Ask Google for the rating + latest reviews (Places API (New) — Place Details). Raises on any error."""
+    import requests
+
+    r = requests.get(
+        f"https://places.googleapis.com/v1/places/{settings.GOOGLE_PLACE_ID}", timeout=6, params={"languageCode": "en"},
+        headers={"X-Goog-Api-Key": settings.GOOGLE_PLACES_API_KEY,
+                 "X-Goog-FieldMask": "displayName,rating,userRatingCount,googleMapsUri,reviews"})
+    if not r.ok:
+        raise RuntimeError(f"Google Places {r.status_code}: {r.text[:300]}")
+    res = r.json()
+    return {
+        "name": (res.get("displayName") or {}).get("text"), "rating": res.get("rating"), "total": res.get("userRatingCount"),
+        "url": res.get("googleMapsUri"),
+        "reviews": [{"author": (x.get("authorAttribution") or {}).get("displayName"), "photo": (x.get("authorAttribution") or {}).get("photoUri"),
+                     "rating": x.get("rating"), "text": (x.get("text") or x.get("originalText") or {}).get("text", ""),
+                     "when": x.get("relativePublishTimeDescription"), "time": x.get("publishTime")}
+                    for x in res.get("reviews", [])],
+    }
+
+
 def _google_reviews():
-    """Live Google rating + latest reviews via the Places API (cached 6 h). None when no API key is configured."""
+    """Live Google rating + latest reviews (cached 6 h, so ~120 calls a month). None when no key / place id is set."""
     from django.core.cache import cache
 
     if not (settings.GOOGLE_PLACES_API_KEY and settings.GOOGLE_PLACE_ID):
         return None
-    cached = cache.get("google-reviews")
+    cached = cache.get(GOOGLE_REVIEWS_KEY)
     if cached is not None:
         return cached or None
-    import requests
-
     try:
-        r = requests.get("https://maps.googleapis.com/maps/api/place/details/json", timeout=6, params={
-            "place_id": settings.GOOGLE_PLACE_ID, "key": settings.GOOGLE_PLACES_API_KEY, "language": "en",
-            "fields": "name,rating,user_ratings_total,reviews,url", "reviews_sort": "newest"})
-        res = r.json().get("result") or {}
-        data = {
-            "name": res.get("name"), "rating": res.get("rating"), "total": res.get("user_ratings_total"), "url": res.get("url"),
-            "reviews": [{"author": x.get("author_name"), "photo": x.get("profile_photo_url"), "rating": x.get("rating"),
-                         "text": x.get("text"), "when": x.get("relative_time_description"), "time": x.get("time")}
-                        for x in res.get("reviews", [])],
-        } if res else {}
-    except Exception:  # Google unreachable: show on-site reviews only, retry in 10 min
-        cache.set("google-reviews", {}, 600)
+        data = fetch_google_reviews()
+    except Exception as exc:  # wrong key, API not enabled, Google unreachable: on-site reviews only, retry in 10 min
+        logger.warning("Google reviews unavailable: %s", exc)
+        cache.set(GOOGLE_REVIEWS_KEY, {}, 600)
         return None
-    cache.set("google-reviews", data, 6 * 3600)
+    cache.set(GOOGLE_REVIEWS_KEY, data, 6 * 3600)
     return data or None
 
 

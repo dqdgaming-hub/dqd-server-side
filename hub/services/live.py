@@ -232,8 +232,10 @@ def apply(code, action, data, actor):
                 players = int(players)
             except (TypeError, ValueError):
                 raise ValidationError({"players": "Enter the number of players."})
-            if not 1 <= players <= max(1, s.capacity):
-                raise ValidationError({"players": f"{s.name} takes 1 to {s.capacity} players."})
+            from hub.constants import BOOKING_MAX_PLAYERS
+
+            if not 1 <= players <= BOOKING_MAX_PLAYERS:
+                raise ValidationError({"players": f"Enter 1 to {BOOKING_MAX_PLAYERS} players."})
             mode = data.get("mode") or s.mode or (s.modes[0] if s.modes else "")
             if s.modes and mode not in s.modes:
                 raise ValidationError({"mode": f"Choose one of: {', '.join(s.modes)}."})
@@ -340,7 +342,9 @@ def sync_from_bookings(now=None):
             before = (s.status, s.booking_id, s.players, s.activity, s.expected_free_at)
             if current:
                 s.status, s.source, s.booking = OCCUPIED, "booking", current
-                s.players = max(1, min(current.players or 1, s.capacity or current.players or 1))
+                from hub.constants import BOOKING_MAX_PLAYERS
+
+                s.players = max(1, min(current.players or 1, BOOKING_MAX_PLAYERS))
                 s.activity, s.mode = _booking_activity(current), _mode_for(s, current)
                 s.session_started_at = current.checked_in_at or current.start_at
                 s.expected_free_at = current.end_at

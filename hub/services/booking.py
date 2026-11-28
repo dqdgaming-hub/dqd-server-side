@@ -11,6 +11,7 @@ from hub.services import birthday_offer
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError
 
+from hub.constants import BOOKING_MAX_PLAYERS
 from hub.models import Booking, BookingPlayer, ComboPack, Event, Game, HappyHour, Screen, SiteSetting
 
 TWO = Decimal("0.01")
@@ -112,16 +113,21 @@ def _overlapping(start_at, end_at, exclude_id=None):
 
 
 def candidate_screens(kind, item, players):
+    """Screens that can host this booking. Groups (up to BOOKING_MAX_PLAYERS) may be bigger than the seats — they take
+    turns / stand — so seats only decide the order: screens that seat everyone are offered first."""
+    from django.db.models import Case, IntegerField, Value, When
+
     if kind == "space":
-        return Screen.objects.filter(pk=item.pk, status="active", capacity__gte=players)
-    qs = Screen.objects.filter(status="active", capacity__gte=players, space_type__in=("gaming", "table"))
+        return Screen.objects.filter(pk=item.pk, status="active")
+    qs = Screen.objects.filter(status="active", space_type__in=("gaming", "table"))
     if kind == "game":
         qs = qs.filter(games=item)
     elif kind == "combo":
         game_ids = list(item.games.values_list("id", flat=True))
         if game_ids:
             qs = qs.filter(games__id__in=game_ids)
-    return qs.distinct().order_by("capacity", "name")
+    fits = Case(When(capacity__gte=players, then=Value(0)), default=Value(1), output_field=IntegerField())
+    return qs.distinct().annotate(fits=fits).order_by("fits", "capacity", "name")
 
 
 def free_screens(kind, item, players, start_at, end_at, exclude_id=None):
@@ -186,15 +192,13 @@ def validate_request(kind, item, day, start, hours, players, *, staff=False):
         raise ValidationError({"date": f"We're closed today{f' ({note})' if note else ''}. Please pick another day."})
     if players < 1:
         raise ValidationError({"players": "At least one player."})
+    if players > BOOKING_MAX_PLAYERS:
+        raise ValidationError({"players": f"Up to {BOOKING_MAX_PLAYERS} players per booking — make a second booking for bigger groups."})
     if kind in ("game", "space"):
         if not (1 <= hours <= settings.BOOKING_MAX_HOURS):
             raise ValidationError({"hours": f"Book between 1 and {settings.BOOKING_MAX_HOURS} hours."})
-        if players > item.max_players:
-            raise ValidationError({"players": f"{item.title} allows up to {item.max_players} players."})
-    if kind == "space" and players > item.capacity:
-        raise ValidationError({"players": f"{item.name} seats up to {item.capacity}."})
-    if kind == "combo" and players > item.max_players:
-        raise ValidationError({"players": f"This pack is for up to {item.max_players} players."})
+    if kind == "combo" and players > min(item.max_players, BOOKING_MAX_PLAYERS):
+        raise ValidationError({"players": f"This pack is for up to {min(item.max_players, BOOKING_MAX_PLAYERS)} players."})
     if kind == "event":
         day = item.date
     today = timezone.localdate()

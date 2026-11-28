@@ -101,6 +101,27 @@ certificate — give it a few seconds.
 
 Development: leave `RESEND_API_KEY` empty in `.env` and emails are printed in the backend console.
 
+### Google reviews (optional)
+
+Shows your live Google rating and latest reviews on the Reviews page. Server-side only — the key never reaches browsers.
+
+1. <https://console.cloud.google.com> → create (or pick) a project → **Billing**: link a billing account (Google requires
+   one; the site calls Google about 4 times a day — results are cached 6 hours — which stays inside the free monthly usage).
+2. **APIs & Services → Library → "Places API (New)" → Enable.**
+3. **APIs & Services → Credentials → Create credentials → API key.** Edit it:
+   *API restrictions* → **Restrict key** → only **Places API (New)**; *Application restrictions* → **IP addresses** → your
+   server's public IP (add your home IP too while testing locally).
+4. Put the key in the env file, restart, then let the site find your Place ID:
+   ```
+   GOOGLE_PLACES_API_KEY=AIza…
+   ```
+   `python manage.py trigger find-place "DQD Gaming Hub Kochi"` → copy the `GOOGLE_PLACE_ID=ChIJ…` line into the env file.
+   (Or use Google's Place ID Finder: developers.google.com/maps/documentation/places/web-service/place-id.)
+5. Restart again and check: `python manage.py trigger google-reviews` → "DQD Gaming Hub: 4.8★ from 212 reviews".
+
+`GOOGLE_MAPS_QUERY` is just the text used for the map and "Open in Google Maps" link on the Reviews page — no key needed.
+Set it to your exact Google Maps listing name + area, e.g. `DQD Gaming Hub, Kadavanthra, Kochi`.
+
 ---
 
 ## 6. Everyday server commands
@@ -191,7 +212,7 @@ echo "alias dqd='sudo docker compose -f ~/dqdgaming/backend/docker-compose.prod.
 | `ADMIN_LOGIN_OTP` | Staff confirm every sign-in with an emailed code (`True`) |
 | `FIREWALL_*` | Built-in firewall: on/off, requests per minute per IP, strikes before a ban, ban minutes, trusted IPs |
 | `GOOGLE_CLIENT_ID` | Google sign-in (add your domain to the OAuth client's *Authorized JavaScript origins*) |
-| `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID`, `GOOGLE_MAPS_QUERY` | Optional live Google reviews |
+| `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID`, `GOOGLE_MAPS_QUERY` | Optional live Google reviews — see *Google reviews* in section 5 |
 | `WHATSAPP_NUMBER`, `VENUE_*`, `LOYALTY_POINTS_PER_HOUR` | Venue details |
 
 Frontend: `frontend/.env` (`VITE_API_URL=http://localhost:8000/api`) and `frontend/.env.production`

@@ -12,6 +12,8 @@
   python manage.py trigger monthly-backup [--force]             # build + email last month's encrypted backup
   python manage.py trigger cleanup                              # weekly housekeeping
   python manage.py trigger notify "Subject" "Message" [--email] [--to all|recent]   # message players
+  python manage.py trigger find-place "DQD Gaming Hub Kochi"    # look up GOOGLE_PLACE_ID
+  python manage.py trigger google-reviews                       # test the Google reviews settings (refreshes the cache)
 Add --async to queue the job on Celery instead of running it here.
 """
 from django.core.management.base import BaseCommand, CommandError
@@ -26,6 +28,8 @@ JOBS = {
     "monthly-backup": "Build and email last month's encrypted backup",
     "cleanup": "Delete expired codes and old anonymous visitors",
     "notify": "Message players in-app (and by email with --email) (arguments: subject message)",
+    "find-place": "Find your Google Place ID with the API key (argument: business name + town)",
+    "google-reviews": "Fetch the Google rating + reviews now (checks GOOGLE_PLACES_API_KEY / GOOGLE_PLACE_ID)",
 }
 
 
@@ -102,3 +106,40 @@ class Command(BaseCommand):
                 return
             b = broadcasts.deliver_to(users, subject=args[0], message=args[1], channels=["in_app", "email"] if o["email"] else ["in_app"], audience=spec)
             self.out(f"broadcast {b.uid}: {b.recipients} players")
+        elif job == "find-place":
+            self._find_place(" ".join(args) or "DQD Gaming Hub Kochi")
+        elif job == "google-reviews":
+            self._google_reviews()
+
+    def _find_place(self, query):
+        import requests
+        from django.conf import settings
+
+        if not settings.GOOGLE_PLACES_API_KEY:
+            raise CommandError("Set GOOGLE_PLACES_API_KEY in the env file first.")
+        r = requests.post("https://places.googleapis.com/v1/places:searchText", timeout=10, json={"textQuery": query, "languageCode": "en"},
+                          headers={"X-Goog-Api-Key": settings.GOOGLE_PLACES_API_KEY,
+                                   "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount"})
+        if not r.ok:
+            raise CommandError(f"Google said {r.status_code}: {r.text[:400]}")
+        places = r.json().get("places", [])
+        if not places:
+            self.stdout.write("No match — try the exact name shown on Google Maps plus the area.")
+        for p in places[:5]:
+            self.out(f"GOOGLE_PLACE_ID={p['id']}")
+            self.stdout.write(f"    {p.get('displayName', {}).get('text')} — {p.get('formattedAddress')} · {p.get('rating', '–')}★ ({p.get('userRatingCount', 0)} reviews)")
+
+    def _google_reviews(self):
+        from django.conf import settings
+        from django.core.cache import cache
+
+        from hub.views.public import GOOGLE_REVIEWS_KEY, fetch_google_reviews
+
+        if not (settings.GOOGLE_PLACES_API_KEY and settings.GOOGLE_PLACE_ID):
+            raise CommandError("Set both GOOGLE_PLACES_API_KEY and GOOGLE_PLACE_ID in the env file.")
+        try:
+            data = fetch_google_reviews()
+        except Exception as exc:
+            raise CommandError(str(exc))
+        cache.set(GOOGLE_REVIEWS_KEY, data, 6 * 3600)  # the Reviews page shows it straight away
+        self.out(f"{data['name']}: {data['rating']}★ from {data['total']} reviews — {len(data['reviews'])} shown on the site")
