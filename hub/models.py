@@ -848,13 +848,14 @@ class Broadcast(TimeStamped):
     channels = models.JSONField(default=list, help_text='["in_app", "email"]')
     audience = models.JSONField(default=dict, blank=True, help_text="Who it was for (scope + filters), for the record")
     recipient_ids = models.JSONField(default=list, blank=True)
+    emailed_ids = models.JSONField(default=list, blank=True, help_text="Recipients already emailed (resumes after the daily limit)")
     recipients = models.PositiveIntegerField(default=0)
     emailed = models.PositiveIntegerField(default=0)
     attachment = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     link = models.CharField(max_length=255, blank=True)
     template = models.CharField(max_length=40, default="broadcast")
     context = models.JSONField(default=dict, blank=True)
-    status = models.CharField(max_length=10, default="sending", help_text="sending | sent | failed")
+    status = models.CharField(max_length=10, default="sending", help_text="sending | paused | sent | failed")
     source = models.CharField(max_length=10, default="admin", help_text="admin | season")
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     sent_at = models.DateTimeField(null=True, blank=True)
@@ -895,3 +896,19 @@ class SeasonGreeting(models.Model):
     class Meta:
         db_table = "season_greetings"
         unique_together = [("season", "year", "user")]
+
+
+class EmailLog(models.Model):
+    """One row per email recipient — counts against the daily / monthly email limit (Resend plan)."""
+
+    to = models.CharField(max_length=254)
+    subject = models.CharField(max_length=200, blank=True)
+    template = models.CharField(max_length=40, blank=True)
+    kind = models.CharField(max_length=10, default="bulk", help_text="critical (codes, tickets) | bulk")
+    status = models.CharField(max_length=10, default="sent", help_text="sent | blocked | failed")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "email_log"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "created_at"])]

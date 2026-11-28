@@ -10,6 +10,7 @@ for d in "$ROOT" "$BACK" "$ROOT/frontend"; do
   if [ -d "$d/.git" ]; then echo "▶ git pull in $d"; git -C "$d" pull --ff-only; fi
 done
 cd "$BACK"
+sed -i 's/\r$//' .env.production   # tolerate a file edited on Windows
 MODE=$(grep -E '^DEPLOY_MODE=' .env.production | cut -d= -f2-); MODE=${MODE:-full}
 FILES=(-f docker-compose.prod.yml)
 [ "$MODE" = "api" ] && FILES+=(-f docker-compose.api.yml)

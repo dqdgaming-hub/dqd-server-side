@@ -151,7 +151,8 @@ echo "alias dqd='sudo docker compose -f ~/dqdgaming/backend/docker-compose.prod.
 | Festival check (+ greeting emails on the festival day) | daily 00:05 |
 | Birthday wishes | daily 08:00 |
 | Encrypted monthly backup (emailed to super admins) | 1st of the month, 03:15 |
-| Cleanup (expired codes, old anonymous visitors) | Mondays 04:30 |
+| Paused bulk email continues after the daily limit resets | every 30 minutes |
+| Cleanup (expired codes, old anonymous visitors, email log > 90 days) | Mondays 04:30 |
 
 ---
 
@@ -186,6 +187,7 @@ echo "alias dqd='sudo docker compose -f ~/dqdgaming/backend/docker-compose.prod.
 | `CELERY_*`, `CACHE_URL`, `CHANNEL_REDIS_URL` | Redis databases for jobs, cache/rate limits and WebSockets |
 | `RESEND_API_KEY`, `DEFAULT_FROM_EMAIL`, `EMAIL_BACKEND` | Email via Resend (leave `EMAIL_BACKEND` empty) |
 | `ADMIN_NOTIFY_EMAILS` | Extra addresses for booking alerts (empty = all admins) |
+| `EMAIL_DAILY_LIMIT`, `EMAIL_MONTHLY_LIMIT`, `EMAIL_CRITICAL_RESERVE` | Resend plan limits (100 / 3,000). Codes, passwords and tickets keep the reserve; bulk mail pauses at the limit and resumes after it resets (midnight UTC = 5:30 AM IST). Raise them if you upgrade the Resend plan. |
 | `ADMIN_LOGIN_OTP` | Staff confirm every sign-in with an emailed code (`True`) |
 | `FIREWALL_*` | Built-in firewall: on/off, requests per minute per IP, strikes before a ban, ban minutes, trusted IPs |
 | `GOOGLE_CLIENT_ID` | Google sign-in (add your domain to the OAuth client's *Authorized JavaScript origins*) |
@@ -205,6 +207,6 @@ Frontend: `frontend/.env` (`VITE_API_URL=http://localhost:8000/api`) and `fronte
 | "Certificate" errors right after setup | Wait a minute after DNS is correct, then `dqd restart web` (or `api-proxy`) and check `dqd logs web`. |
 | Website loads, API calls fail (layout B) | `VITE_API_URL` in Netlify, and CORS/CSRF/WEBSOCKET origins in `.env.production`. |
 | Live café says "updating every 15 s" | WebSocket blocked — check `WEBSOCKET_ALLOWED_ORIGINS` and that you open the site via the real domain. |
-| No emails | `trigger test-email …`; check `RESEND_API_KEY`, that the From domain is verified, and `dqd logs worker`. |
+| No emails | Dashboard → *Email usage*: is today's limit (100) used up? Otherwise `trigger test-email …`, check `RESEND_API_KEY`, that the From domain is verified, and `dqd logs worker`. |
 | "Invalid HTTP_HOST" | Add the host to `DJANGO_ALLOWED_HOSTS`, then `update.sh`. |
 | Out of memory on the 1 GB VM | `WEB_CONCURRENCY=2`, and make sure swap is on (`swapon --show`). |

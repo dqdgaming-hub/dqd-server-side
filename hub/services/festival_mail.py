@@ -229,8 +229,12 @@ def send_season_greetings(season, year=None, *, staff=True, customers=True, dry_
             if not _log(season, year, u, "staff", msg["key"]):
                 out["skipped"] += 1
                 continue
-            emails.send("season_staff", u.email, f"{msg['title']}, {u.first_name or u.full_name}! {msg['emoji']} — {msg['title_ml']}",
-                        {"name": u.first_name or u.full_name, **msg})
+            ok = emails.send("season_staff", u.email, f"{msg['title']}, {u.first_name or u.full_name}! {msg['emoji']} — {msg['title_ml']}",
+                             {"name": u.first_name or u.full_name, **msg})
+            if not ok:  # email limit reached — let a later run try this person again
+                SeasonGreeting.objects.filter(season=season, year=year, user=u).delete()
+                out["skipped"] += 1
+                continue
             out["staff"] += 1
     if customers:
         people = [u for u in customer_recipients() if u.pk not in done]

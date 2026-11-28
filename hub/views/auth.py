@@ -57,13 +57,13 @@ def _issue_otp(purpose, target, payload, name):
         OTP.Purpose.RESET: ("Reset your password", "reset your password"),
         OTP.Purpose.LOGIN: ("Confirm it's you", "finish signing in to the DQD admin console"),
     }[purpose]
-    emails.send_async("otp", target, f"{code} is your DQD Gaming code",
-                       {"code": code, "heading": heading, "purpose_text": text, "name": name, "ttl": settings.OTP_TTL_MINUTES})
+    queued = emails.send_async("otp", target, f"{code} is your DQD Gaming code",
+                               {"code": code, "heading": heading, "purpose_text": text, "name": name, "ttl": settings.OTP_TTL_MINUTES})
     console = "console" in settings.EMAIL_BACKEND or "locmem" in settings.EMAIL_BACKEND
     if settings.DEBUG:
         logger.warning("DEV OTP for %s: %s", target, code)
     # The code is shown on screen only in DEBUG when email isn't really delivered.
-    return otp, not (settings.DEBUG and console), code
+    return otp, bool(queued) and not (settings.DEBUG and console), code
 
 
 def _check_otp(otp_id, code, purpose):

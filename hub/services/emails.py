@@ -49,9 +49,18 @@ def admin_recipients():
 
 
 def send(template, to, subject, context=None, attachments=None, fail_silently=True, inline=None):
-    """attachments: list of (filename, bytes, mimetype); inline: list of (cid, bytes, mimetype, filename)."""
+    """attachments: list of (filename, bytes, mimetype); inline: list of (cid, bytes, mimetype, filename).
+    Returns False without sending when the daily / monthly email limit is reached (see services.mail_quota)."""
+    from hub.services import mail_quota
+
     to = [t for t in (to if isinstance(to, (list, tuple)) else [to]) if t]
     if not to:
+        return False
+    kind = mail_quota.kind_for(template)
+    if not mail_quota.reserve(len(to), kind):
+        mail_quota.record(to, subject, template, kind, "blocked")
+        mail_quota.flag()
+        logger.warning("email limit reached — not sent: %s (%s)", subject, template)
         return False
     ctx = {
         "venue": settings.VENUE_NAME, "venue_phone": settings.VENUE_PHONE, "venue_address": settings.VENUE_ADDRESS,
@@ -66,12 +75,15 @@ def send(template, to, subject, context=None, attachments=None, fail_silently=Tr
         msg.attach(name, data, mime)
     try:
         msg.send()
-        return True
     except Exception:
+        mail_quota.release(len(to))
+        mail_quota.record(to, subject, template, kind, "failed")
         logger.exception("email send failed: %s", subject)
         if not fail_silently:
             raise
         return False
+    mail_quota.record(to, subject, template, kind, "sent")
+    return True
 
 
 def booking_context(b):
@@ -92,6 +104,12 @@ def send_async(template, to, subject, context=None):
     """Queue a branded email on Celery (context must be JSON-serialisable)."""
     from django.db import transaction
 
+    from hub.services import mail_quota
     from hub.tasks import send_email_task
 
+    recipients = [t for t in (to if isinstance(to, (list, tuple)) else [to]) if t]
+    if not mail_quota.precheck(len(recipients), template):  # limit reached: tell the website, don't queue a doomed job
+        mail_quota.record(recipients, subject, template, mail_quota.kind_for(template), "blocked")
+        return False
     transaction.on_commit(lambda: send_email_task.delay(template, to, subject, context or {}))
+    return True

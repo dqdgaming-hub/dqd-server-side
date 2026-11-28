@@ -37,6 +37,9 @@ def send_status(booking_id, text):
 
 # ───────── called from views: enqueue after the DB commit ─────────
 def _queue(task, *args):
+    from hub.services import mail_quota
+
+    mail_quota.precheck(1, "booking_received")  # flags the request (popup) when even critical mail is out
     transaction.on_commit(lambda: task.delay(*args))
 
 

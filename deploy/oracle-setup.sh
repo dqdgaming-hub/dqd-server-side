@@ -60,8 +60,9 @@ set_kv() {  # set_kv KEY VALUE — replace or append in .env.production
   esc=$(printf '%s' "$v" | sed -e 's/[\/&|]/\\&/g')
   if grep -qE "^${k}=" "$ENVF"; then sed -i -E "s|^${k}=.*|${k}=${esc}|" "$ENVF"; else printf '%s=%s\n' "$k" "$v" >> "$ENVF"; fi
 }
-get_kv() { grep -E "^$1=" "$ENVF" 2>/dev/null | head -1 | cut -d= -f2-; }
+get_kv() { grep -E "^$1=" "$ENVF" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r'; }
 
+[ -f "$ENVF" ] && sed -i 's/\r$//' "$ENVF"   # a file edited on Windows may carry CRLF line endings
 if [ ! -f "$ENVF" ] || grep -q 'CHANGE_ME' "$ENVF" || [ -z "$(get_kv DOMAIN)" ]; then
   say "Production settings (backend/.env.production)"
   [ -f "$ENVF" ] || : > "$ENVF"

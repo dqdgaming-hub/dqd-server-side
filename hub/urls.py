@@ -83,6 +83,7 @@ urlpatterns = [
     path("admin/feedback", admin.feedback_list),
     path("admin/feedback/<uuid:pk>", admin.feedback_update),
     path("admin/visitors", admin.visitors),
+    path("admin/email-usage", admin.email_usage),
     path("admin/broadcasts", admin.broadcasts_view),
     path("admin/broadcasts/preview", admin.broadcast_preview),
     path("admin/broadcasts/<uuid:pk>/attachment", admin.broadcast_attachment),

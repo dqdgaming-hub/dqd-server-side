@@ -1550,3 +1550,13 @@ def season_greetings_now(request):
     out = festival_mail.send_season_greetings(key, dry_run=dry)
     log(request, "season_greetings_preview" if dry else "season_greetings_sent", "settings", key, **out)
     return Response({"season": key, "dry_run": dry, **out})
+
+
+
+@api_view(["GET"])
+@permission_classes([IsStaff])
+def email_usage(request):
+    """Emails sent today / this month against the Resend plan limits."""
+    from hub.services import mail_quota
+
+    return Response(mail_quota.summary())

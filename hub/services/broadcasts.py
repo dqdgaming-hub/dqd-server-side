@@ -110,8 +110,11 @@ def deliver_to(users, *, subject, message, channels=CHANNELS, link="", attachmen
             b.sent_at = timezone.now()
             b.save(update_fields=["sent_at"])
         else:
+            from hub.services import mail_quota
             from hub.tasks import broadcast_emails_task
 
+            if mail_quota.remaining("bulk") <= 0:
+                mail_quota.flag()  # website popup: emails can't go out now — they'll start tomorrow
             transaction.on_commit(lambda: broadcast_emails_task.delay(str(b.uid)))
     return b
 
@@ -122,22 +125,39 @@ def send_emails(broadcast_uid):
     from hub.services import emails
     from hub.services.files import read_file
 
+    from hub.services import mail_quota
+
     b = Broadcast.objects.select_related("attachment").get(uid=broadcast_uid)
+    if b.status == "sent":
+        return 0
     files = []
     if b.attachment_id:
         files = [(b.attachment.name, read_file(b.attachment), b.attachment.content_type or "application/octet-stream")]
+    done = set(b.emailed_ids or [])
+    pending = [u for u in with_email(User.objects.filter(pk__in=b.recipient_ids)) if str(u.pk) not in done]
     sent = 0
-    users = with_email(User.objects.filter(pk__in=b.recipient_ids))
-    for u in users.iterator():
+    paused = False
+    for u in pending:
+        if mail_quota.remaining("bulk") <= 0:  # today's allowance is used up — continue tomorrow
+            paused = True
+            break
         ctx = {"name": u.first_name or u.full_name, "subject": b.subject, "message": b.message, "link": b.link,
                "has_attachment": bool(files), **(b.context or {})}
         if emails.send(b.template or "broadcast", u.email, b.subject, ctx, attachments=files or None):
             sent += 1
-    b.emailed = sent
-    b.status = "sent"
-    b.sent_at = timezone.now()
-    b.save(update_fields=["emailed", "status", "sent_at"])
-    logger.info("broadcast %s emailed %s/%s", b.uid, sent, b.recipients)
+            done.add(str(u.pk))
+    b.emailed_ids = sorted(done)
+    b.emailed = len(done)
+    if paused:
+        b.status = "paused"
+        b.save(update_fields=["emailed_ids", "emailed", "status"])
+        # resume_paused() (every 30 min) continues once the daily limit resets — no duplicates, thanks to emailed_ids
+        logger.info("broadcast %s paused at the email limit (%s/%s) — resumes after %s", b.uid, b.emailed, b.recipients, mail_quota.resets_at())
+    else:
+        b.status = "sent"
+        b.sent_at = timezone.now()
+        b.save(update_fields=["emailed_ids", "emailed", "status", "sent_at"])
+        logger.info("broadcast %s emailed %s/%s", b.uid, b.emailed, b.recipients)
     return sent
 
 
@@ -154,3 +174,17 @@ def row(b):
 
 def site_link(path=""):
     return f"{settings.FRONTEND_URL}{path}"
+
+
+def resume_paused():
+    """Continue broadcasts that stopped at the email limit, once there is allowance again."""
+    from hub.models import Broadcast
+    from hub.services import mail_quota
+
+    resumed = 0
+    for uid in Broadcast.objects.filter(status="paused").order_by("created_at").values_list("uid", flat=True):
+        if mail_quota.remaining("bulk") <= 0:
+            break
+        send_emails(str(uid))
+        resumed += 1
+    return resumed

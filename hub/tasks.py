@@ -88,6 +88,15 @@ def season_check_task():
 
 @shared_task
 def cleanup_task():
+    from datetime import timedelta as _td
+
+    from hub.models import EmailLog
+
+    EmailLog.objects.filter(created_at__lt=timezone.now() - _td(days=90)).delete()
+    return _cleanup()
+
+
+def _cleanup():
     """Weekly housekeeping: expired OTPs and old anonymous visitor rows."""
     from datetime import timedelta
 
@@ -127,3 +136,10 @@ def season_greetings_task(season, year=None):
     from hub.services import festival_mail
 
     return festival_mail.send_season_greetings(season, year)
+
+
+@shared_task(ignore_result=True)
+def resume_broadcasts_task():
+    from hub.services import broadcasts
+
+    return broadcasts.resume_paused()

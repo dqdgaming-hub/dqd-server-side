@@ -61,7 +61,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "hub.middleware.RequestTimingMiddleware",
+    "hub.services.mail_quota.EmailQuotaHeaderMiddleware",
 ]
+# Let the website read these response headers (needed when the site and the API are on different domains).
+CORS_EXPOSE_HEADERS = ["X-Email-Quota", "Content-Disposition"]
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -171,6 +174,10 @@ if env_bool("USE_X_FORWARDED_PROTO", False):
 # Without a key, emails are printed to the console (development). SMTP still works via EMAIL_BACKEND=…smtp.EmailBackend
 # (Resend SMTP: host smtp.resend.com, port 587, user "resend", password = the API key).
 RESEND_API_KEY = env("RESEND_API_KEY", "")
+# Resend plan limits. Codes, passwords and booking tickets keep EMAIL_CRITICAL_RESERVE of each day for themselves.
+EMAIL_DAILY_LIMIT = env_int("EMAIL_DAILY_LIMIT", 100)
+EMAIL_MONTHLY_LIMIT = env_int("EMAIL_MONTHLY_LIMIT", 3000)
+EMAIL_CRITICAL_RESERVE = env_int("EMAIL_CRITICAL_RESERVE", 20)
 EMAIL_BACKEND = env("EMAIL_BACKEND") or (
     "hub.mail_backends.ResendEmailBackend" if RESEND_API_KEY else "django.core.mail.backends.console.EmailBackend")
 EMAIL_HOST = env("EMAIL_HOST", "")
@@ -232,6 +239,8 @@ CELERY_BEAT_SCHEDULE = {
     # Live café follows the booking calendar (reserved -> occupied -> free) and finished bookings earn points.
     "live-sync": {"task": "hub.tasks.live_sync_task", "schedule": 60.0},
     "auto-complete-bookings": {"task": "hub.tasks.auto_complete_task", "schedule": crontab(minute="*/10")},
+    # Bulk email paused at the daily limit continues when the limit resets (midnight UTC).
+    "resume-paused-emails": {"task": "hub.tasks.resume_broadcasts_task", "schedule": crontab(minute="*/30")},
 }
 
 # Throttle counters live in the cache; Redis keeps limits consistent across workers.

@@ -813,3 +813,64 @@ class FestivalMailTests(Base):
         with self.captureOnCommitCallbacks(execute=True):
             again = festival_mail.send_season_greetings("onam", 2026)
         self.assertEqual((again["staff"], again["customers"], len(mail.outbox)), (0, 0, 0))
+
+
+
+@override_settings(EMAIL_DAILY_LIMIT=5, EMAIL_MONTHLY_LIMIT=3000, EMAIL_CRITICAL_RESERVE=2)
+class EmailQuotaTests(Base):
+    def test_bulk_stops_first_critical_keeps_a_reserve_then_everything_stops(self):
+        from hub.models import EmailLog
+        from hub.services import emails, mail_quota
+
+        sa = self.login("boss@dqd.test")  # (the staff sign-in code is an email too — start the count after it)
+        EmailLog.objects.all().delete()
+        cache.clear()
+        sent = [emails.send("broadcast", f"p{i}@dqd.test", "Offer", {"message": "hi"}) for i in range(5)]
+        self.assertEqual(sent, [True, True, True, False, False])  # bulk may use 5 - 2 reserved = 3
+        self.assertTrue(emails.send("otp", "a@dqd.test", "Code", {"code": "123456"}))  # codes still go out
+        self.assertTrue(emails.send("booking_approved", "b@dqd.test", "Ticket", {}))
+        self.assertFalse(emails.send("otp", "c@dqd.test", "Code", {"code": "1"}))   # daily limit reached
+        self.assertEqual(mail_quota.usage()[0], 5)
+        self.assertEqual(EmailLog.objects.filter(status="blocked").count(), 3)
+        summary = self.client.get("/api/admin/email-usage", **sa).json()
+        self.assertEqual((summary["daily_limit"], summary["monthly_limit"]), (5, 3000))
+        self.assertTrue(summary["exhausted"])
+
+    def test_website_is_told_when_a_code_cannot_be_emailed(self):
+        from hub.services import emails
+
+        cache.clear()
+        for i in range(5):
+            emails.send("otp", f"x{i}@dqd.test", "Code", {"code": "1"})
+        r = self.post("/api/auth/signup", {"first_name": "New", "email": "new@dqd.test", "phone": "9000000077", "password": self.password,
+                                           "gender": "other", "dob": "2000-01-01"})
+        self.assertEqual(r.get("X-Email-Quota"), "exhausted", r.content)
+
+    def test_broadcast_pauses_at_the_limit_and_resumes_without_duplicates(self):
+        import json
+
+        from hub.models import Broadcast
+        from hub.services import broadcasts, mail_quota
+
+        for i in range(4):
+            User.objects.create_user(email=f"fan{i}@dqd.test", password=self.password, phone=f"90000001{i:02d}", first_name=f"F{i}")
+        sa = self.login("boss@dqd.test")
+        from hub.models import EmailLog
+
+        EmailLog.objects.all().delete()  # (the staff sign-in code above used one email)
+        cache.clear()
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post("/api/admin/broadcasts", {"subject": "Hi", "message": "Hello", "channels": ["email"],
+                                                           "audience": json.dumps({"scope": "all"})}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Broadcast.objects.get(uid=r.json()["id"])
+        self.assertEqual((b.status, b.emailed, len(mail.outbox)), ("paused", 3, 3))  # 5 players, bulk allowance 3
+        # next day: the limit resets and the rest go out — nobody gets it twice
+        cache.clear()
+        EmailLog.objects.all().delete()
+        self.assertEqual(broadcasts.resume_paused(), 1)
+        b.refresh_from_db()
+        self.assertEqual((b.status, b.emailed, len(mail.outbox)), ("sent", 5, 5))
+        self.assertEqual(len({m.to[0] for m in mail.outbox}), 5)
+        self.assertTrue(mail_quota.remaining("bulk") >= 0)

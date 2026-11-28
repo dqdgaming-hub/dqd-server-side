@@ -7,8 +7,8 @@ BACK="$ROOT/backend"
 OUT="$ROOT/backups-db"
 mkdir -p "$OUT"
 cd "$BACK"
-DBU=$(grep -E '^POSTGRES_USER=' .env.production | cut -d= -f2-)
-DBN=$(grep -E '^POSTGRES_DB=' .env.production | cut -d= -f2-)
+DBU=$(grep -E '^POSTGRES_USER=' .env.production | cut -d= -f2- | tr -d '\r')
+DBN=$(grep -E '^POSTGRES_DB=' .env.production | cut -d= -f2- | tr -d '\r')
 [ "$(id -u)" -eq 0 ] && SUDO="" || SUDO="sudo"
 FILE="$OUT/dqd-$(date +%F).sql.gz"
 $SUDO docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db pg_dump -U "${DBU:-dqd}" "${DBN:-dqdgaming}" | gzip > "$FILE"

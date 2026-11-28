@@ -88,6 +88,9 @@ Run any of them by hand with `python manage.py trigger …` (section 4).
   decrypted on the fly with Redis caching and long browser caching. Backups are encrypted; restore uploads are never kept.
 - Public UUIDs in every URL and API (numeric ids never leave the server). Full audit trail: created/updated by and when.
 - Redis caches the public pages; Celery handles email and background work; gunicorn + uvicorn workers (ASGI).
+- **Email limits** (Resend plan): 100 a day, 3,000 a month — every email is counted; sign-in codes, passwords and tickets keep
+  20 a day for themselves; offers and festival mails pause at the limit and continue automatically the next day. The admin
+  dashboard shows *Email usage*, and the website shows a "come back tomorrow" popup when an email couldn't be sent.
 
 ---
 
