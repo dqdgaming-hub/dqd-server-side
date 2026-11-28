@@ -1,0 +1,33 @@
+# DQD Gaming v2 — backend dependencies (Python 3.12+)
+Django==6.0.6
+djangorestframework==3.17.1
+djangorestframework_simplejwt==5.5.1
+django-cors-headers==4.9.0
+python-dotenv==1.2.2
+tzdata==2026.2
+
+# Auth, security, files
+google-auth==2.53.0
+requests==2.34.2
+cryptography==48.0.0
+pillow==13.0.0
+pillow-heif==1.9.0
+qrcode==8.2
+reportlab==5.0.0
+user-agents==2.2.0
+
+# Real-time (live café status over WebSockets; Redis is the channel layer)
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3
+
+# Background jobs
+celery==5.5.3
+kombu==5.5.4
+redis==5.2.1
+
+# Production
+psycopg[binary]==3.3.4
+gunicorn==26.2.0
+uvicorn[standard]==0.54.0
+uvicorn-worker==0.4.0

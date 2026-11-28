@@ -1,0 +1,10 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">{% if ended %}{{ name }} season has ended{% else %}{{ name }} season is live {% endif %}</h1>
+{% if ended %}
+<p style="margin:0;color:#c4cad5;font-size:15px;line-height:1.6;">The website is back to its normal look. The next festive season will start automatically 10 days before its date.</p>
+{% else %}
+<p style="margin:0 0 14px;color:#c4cad5;font-size:15px;line-height:1.6;">Festive effects, the {{ name }} mascot and greeting are now showing across the website{% if season.days_left %} &mdash; {{ season.days_left }} days to go{% endif %}.</p>
+<div style="background:#1b1e26;border:1px solid #262a35;border-radius:14px;padding:14px 16px;color:#34d399;font-size:15px;">&ldquo;{{ season.greeting }}&rdquo;</div>
+{% endif %}
+<p style="margin:18px 0 0;color:#8b93a3;font-size:13px;">Change this any time in Admin &rarr; Settings &rarr; Season mode.</p>
+{% endblock %}

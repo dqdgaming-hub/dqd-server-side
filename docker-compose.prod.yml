@@ -1,0 +1,65 @@
+# DQD Gaming v2 — PRODUCTION stack.
+# Expects ./backend (this repo) and ../frontend side by side, and .env.production filled in.
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# The `web` service (Caddy) serves the built site with automatic HTTPS and proxies /api, /share and
+# /sitemap.xml to gunicorn. Only ports 80/443 are exposed; Postgres and Redis stay private.
+name: dqd
+
+x-api: &api
+  build: { context: ., target: prod }
+  env_file: .env.production
+  restart: unless-stopped
+  volumes:
+    - backups:/app/backups
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env.production
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, retries: 10 }
+
+  backend:
+    <<: *api
+    environment: { RUN_MIGRATIONS: "1" }
+
+  worker:
+    <<: *api
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
+
+  beat:
+    <<: *api
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+
+  web:
+    build:
+      context: ../frontend
+      target: prod
+      args: { VITE_API_URL: /api }
+    restart: unless-stopped
+    environment: { DOMAIN: "${DOMAIN:?set DOMAIN in .env.production}" }
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [caddydata:/data, caddyconfig:/config]
+    depends_on:
+      backend: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:
+  caddydata:
+  caddyconfig:

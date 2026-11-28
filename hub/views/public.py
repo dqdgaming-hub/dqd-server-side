@@ -1,0 +1,443 @@
+from datetime import date as Date
+
+from django.conf import settings
+from django.db.models import Count, Q
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.views.decorators.cache import cache_control
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from hub import constants as K
+from hub import models as m
+from hub.serializers import file_url
+from hub.serializers import (CategorySerializer, ComboSerializer, EventSerializer, GameSerializer,
+                             HappyHourSerializer, MenuItemSerializer, ScreenSerializer)
+from hub.services import seasons
+from hub.services import birthday_offer, pubcache
+from hub.services.booking import day_slots, get_item, quote, validate_request
+from hub.services.files import read_file
+from hub.services.logs import log
+from hub.services.net import client_ip, device_info
+from hub.services.phone import normalize_phone, whatsapp_link
+
+
+def site_info():
+    hours = m.SiteSetting.get()
+    return {
+        "venue": settings.VENUE_NAME, "phone": settings.VENUE_PHONE, "address": settings.VENUE_ADDRESS,
+        "whatsapp": settings.WHATSAPP_NUMBER, "open_hour": hours.open_hour, "close_hour": hours.close_hour,
+        "max_hours": settings.BOOKING_MAX_HOURS,
+        "max_days_ahead": settings.BOOKING_MAX_DAYS_AHEAD, "points_per_hour": settings.LOYALTY_POINTS_PER_HOUR,
+        # Public OAuth web client id (not a secret) - served at runtime so it isn't baked into the JS bundle.
+        "google_client_id": settings.GOOGLE_CLIENT_ID,
+        "season": seasons.current(),
+        "loyalty_claim_min": hours.loyalty_claim_min, "loyalty_point_value": hours.loyalty_point_value,
+        "google_review_url": hours.google_review_url,
+        # Live open/closed status: staff can close the venue for today from Settings.
+        "closed_today": hours.closed_on == timezone.localdate(), "closed_note": hours.closed_note,
+    }
+
+
+def _menu():
+    return m.MenuItem.objects.filter(status="active").select_related("image")
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def menu(request):
+    return Response(pubcache.cached("menu", 300, lambda: {"items": MenuItemSerializer(_menu(), many=True).data,
+                                                           "categories": [{"key": k, "label": v} for k, v in m.MenuItem.Category.choices]}))
+
+
+def _spaces():
+    # A space shows on the website once it has an hourly price (the default Mini Theatre starts unpriced).
+    return m.Screen.objects.filter(space_type="streaming", status="active", hourly_rate__gt=0).select_related("image")
+
+
+def _games():
+    return m.Game.objects.filter(status="active").select_related("category", "image").prefetch_related("hour_rates")
+
+
+def _events_upcoming():
+    today = timezone.localdate()
+    return (m.Event.objects.filter(status="active").filter(Q(date__gte=today) | Q(end_date__gte=today))
+            .prefetch_related("games").order_by("date", "start_time"))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def home(request):
+    return Response(pubcache.cached("home", 120, _home_payload))
+
+
+def _home_payload():
+    return ({
+        "site": site_info(),
+        "events": EventSerializer(_events_upcoming()[:6], many=True).data,
+        "games": GameSerializer(_games(), many=True).data,
+        "categories": CategorySerializer(
+            m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data,
+        "happy_hours": HappyHourSerializer(m.HappyHour.objects.filter(is_active=True).prefetch_related("games"), many=True).data,
+        "combos": ComboSerializer(m.ComboPack.objects.filter(status="active").prefetch_related("games"), many=True).data,
+        "spaces": ScreenSerializer(_spaces(), many=True).data,
+        "menu": MenuItemSerializer(_menu(), many=True).data,
+    })
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def site(request):
+    return Response(pubcache.cached("site", 60, site_info))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def categories(request):
+    return Response(pubcache.cached("categories", 600, lambda: CategorySerializer(
+        m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def catalog_item(request, kind, pk):
+    item = get_item(kind, pk)
+    ser = {"game": GameSerializer, "event": EventSerializer, "combo": ComboSerializer, "space": ScreenSerializer}[kind]
+    return Response(ser(item).data)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def catalog_list(request, kind):
+    build = {
+        "game": lambda: GameSerializer(_games(), many=True).data,
+        "event": lambda: EventSerializer(_events_upcoming(), many=True).data,
+        "combo": lambda: ComboSerializer(m.ComboPack.objects.filter(status="active").prefetch_related("games"), many=True).data,
+        "space": lambda: ScreenSerializer(_spaces(), many=True).data,
+    }.get(kind)
+    if not build:
+        raise Http404
+    return Response(pubcache.cached(f"catalog:{kind}", 120, build))
+
+
+def _int(v, default, name):
+    try:
+        return int(v) if v not in (None, "") else default
+    except (TypeError, ValueError):
+        raise ValidationError({name: "Must be a number."})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def slots(request):
+    """?kind=game&id=1&date=2026-11-22&players=2&hours=1"""
+    kind = request.query_params.get("kind")
+    item = get_item(kind, request.query_params.get("id"))
+    players = _int(request.query_params.get("players"), 1, "players")
+    hours = _int(request.query_params.get("hours"), 1, "hours")
+    try:
+        day = Date.fromisoformat(request.query_params.get("date") or timezone.localdate().isoformat())
+    except ValueError:
+        raise ValidationError({"date": "Invalid date."})
+    return Response({"date": day, "slots": day_slots(kind, item, day, hours, players)})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def quote_view(request):
+    """Price + availability check for any chosen start (custom time supported)."""
+    from hub.serializers import BookingRequestSerializer
+    from hub.services.booking import event_seats_left, free_screens
+
+    s = BookingRequestSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    item = get_item(d["kind"], d["item_id"])
+    day = d.get("date") or getattr(item, "date", None)
+    staff = bool(request.user.is_authenticated and request.user.is_staff)
+    start_at, end_at = validate_request(d["kind"], item, day, d.get("time"), d.get("hours", 1), d["players"], staff=staff)
+    if d["kind"] == "event":
+        available = event_seats_left(item) >= d["players"]
+    else:
+        available = bool(free_screens(d["kind"], item, d["players"], start_at, end_at))
+    local = timezone.localtime(start_at)
+    q = quote(d["kind"], item, local.date(), local.time(), round((end_at - start_at).total_seconds() / 3600), d["players"])
+    q = birthday_offer.apply(q, request.user, local.date())
+    return Response({"available": available, "start_at": start_at, "end_at": end_at, **q})
+
+
+# ───────────── tracking: visitors & guest leads ─────────────
+def _touch_visitor(request, vid, extra=None, view=True):
+    """Upsert the browser's visitor row. view=True counts a page view (and a new session after 30 quiet minutes)."""
+    from hub.services import visits
+
+    if not vid:
+        return None
+    vid = str(vid)[:64]
+    info = device_info(request)
+    extra = extra or {}
+    path = str(extra.get("last_path") or "")[:255]
+    ref = str(extra.get("referrer") or "")[:255]
+    if ref and not ref.startswith(("http://", "https://")):
+        ref = ""
+    v, created = m.Visitor.objects.get_or_create(visitor_id=vid, defaults={"ip": client_ip(request), **info, "first_path": path, "referrer": ref})
+    prev_seen = None if created else v.updated_at
+    if not created and view:
+        if timezone.now() - v.updated_at > visits.SESSION_GAP:
+            v.visits += 1
+        v.page_views += 1
+    if ref and not v.referrer:
+        v.referrer = ref
+    v.ip = client_ip(request)
+    for k, val in info.items():
+        setattr(v, k, val)
+    for k in ("screen", "language", "timezone", "last_path"):
+        if extra.get(k):
+            setattr(v, k, str(extra[k])[: m.Visitor._meta.get_field(k).max_length])
+    if extra.get("browser_email") and "@" in extra["browser_email"]:
+        v.browser_email = extra["browser_email"][:254]
+    if request.user.is_authenticated:
+        v.user = request.user
+    v.save()
+    if view:
+        visits.record(created, prev_seen)
+    return v
+
+
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def stats(request):
+    """Home page counters: visitors, bookings, happy customers (cached for 2 minutes)."""
+    from hub.services import visits
+
+    return Response(visits.public_stats())
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def track_visit(request):
+    _touch_visitor(request, request.data.get("visitor_id"), request.data)
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def guest_lead(request):
+    """'Book without sign in' → we log the visitor & build the WhatsApp message."""
+    d = request.data
+    kind = d.get("kind")
+    item = get_item(kind, d.get("item_id"))
+    raw_phone = (d.get("phone") or "").strip()
+    phone = normalize_phone(raw_phone)
+    if raw_phone and not phone:
+        raise ValidationError({"phone": "That mobile number doesn't look right."})
+    players = _int(d.get("players"), 1, "players")
+    if players < 1 or players > K.WHATSAPP_MAX_PEOPLE:
+        raise ValidationError({"players": f"Choose between 1 and {K.WHATSAPP_MAX_PEOPLE} people."})
+    day = None
+    if kind == "event":
+        day = item.date
+        time_str = item.start_time.strftime("%H:%M")
+    else:
+        try:
+            day = Date.fromisoformat(d.get("date"))
+        except (TypeError, ValueError):
+            raise ValidationError({"date": "Pick a date."})
+        if day < timezone.localdate():
+            raise ValidationError({"date": "That date has already passed."})
+        time_str = str(d.get("time") or "")[:5]
+        if not time_str:
+            raise ValidationError({"time": "Pick a time."})
+    email = (d.get("email") or "").strip()[:254]
+    visitor = _touch_visitor(request, d.get("visitor_id"), d, view=False)
+    info = device_info(request)
+    lead = m.GuestLead.objects.create(
+        visitor=visitor, kind=kind, item_id=str(item.uid), item_title=item.title, date=day, time=time_str,
+        players=players, phone=phone, email=email if "@" in email else "", ip=client_ip(request),
+        user_agent=info["user_agent"], device_type=info["device_type"], os=info["os"], browser=info["browser"],
+        browser_email=(d.get("browser_email") or "")[:254] if "@" in (d.get("browser_email") or "") else "",
+    )
+    log(request, "guest_booking_click", "lead", item.title, lead_id=str(lead.uid), phone=phone, kind=kind)
+    label = {"game": "Game", "event": "Event", "combo": "Combo pack", "space": "Private screening space"}[kind]
+    lines = [
+        f"Hi {settings.VENUE_NAME}! I'd like to book:",
+        f"• {label}: {item.title}",
+        f"• Date: {day:%a, %d %b %Y}",
+        f"• Time: {time_str}",
+        f"• Players: {players}",
+    ]
+    if phone:
+        lines.append(f"• Contact: +{phone}")
+    if lead.email:
+        lines.append(f"• Email: {lead.email}")
+    lines.append(f"Ref: L{lead.id}")
+    return Response({"whatsapp_url": whatsapp_link("\n".join(lines)), "lead_id": str(lead.uid)})
+
+
+# ───────────── encrypted file delivery ─────────────
+@cache_control(max_age=86400, private=False)
+def serve_file(request, pk):
+    """Public images only (backups are never served here). Files are immutable — a new upload gets a new id —
+    so browsers and CDNs may cache them for a year."""
+    etag = f'"{pk}"'
+    if request.META.get("HTTP_IF_NONE_MATCH") == etag:
+        resp = HttpResponse(status=304)
+    else:
+        f = get_object_or_404(m.StoredFile, pk=pk, kind="image")
+        resp = HttpResponse(read_file(f), content_type=f.content_type)
+    resp["ETag"] = etag
+    resp["Cache-Control"] = "public, max-age=31536000, immutable"
+    resp["X-Content-Type-Options"] = "nosniff"
+    resp["Cross-Origin-Resource-Policy"] = "cross-origin"
+    return resp
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def season(request):
+    return Response({"season": seasons.current()})
+
+
+# ───────────── SEO: share previews, sitemap, robots ─────────────
+SHARE_KINDS = {"game": m.Game, "event": m.Event, "combo": m.ComboPack, "space": m.Screen}
+PATHS = {"game": "games", "event": "events", "combo": "combos", "space": "spaces"}
+
+
+def share_page(request, kind, pk):
+    """Tiny HTML page with Open Graph tags so WhatsApp/Facebook/X show a rich card, then redirects to the app."""
+    from django.utils.html import escape
+
+    model = SHARE_KINDS.get(kind)
+    if not model:
+        raise Http404
+    obj = get_object_or_404(model, uid=pk)
+    title = getattr(obj, "title", None) or obj.name
+    desc = (getattr(obj, "tagline", "") or obj.description or "Book now at DQD Gaming Hub").replace("[demo]", "").strip()[:200]
+    if kind == "event":
+        desc = f"{obj.date:%a %d %b} · {obj.start_time:%I:%M %p} · ₹{obj.price}/player — {desc}"
+    url = f"{settings.FRONTEND_URL}/{PATHS[kind]}/{pk}"
+    img = f"{settings.API_PUBLIC_URL}/api/files/{obj.image_id}" if obj.image_id else f"{settings.FRONTEND_URL}/og-card.png"
+    t, d = escape(f"{title} · {settings.VENUE_NAME}"), escape(desc)
+    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{t}</title>
+<meta name="description" content="{d}"><link rel="canonical" href="{url}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="{escape(settings.VENUE_NAME)}">
+<meta property="og:title" content="{t}"><meta property="og:description" content="{d}">
+<meta property="og:image" content="{img}"><meta property="og:url" content="{url}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{t}">
+<meta name="twitter:description" content="{d}"><meta name="twitter:image" content="{img}">
+<meta http-equiv="refresh" content="0;url={url}"></head>
+<body style="background:#070d18;color:#eaf3ff;font-family:sans-serif"><a href="{url}" style="color:#5ee6ff">Open {t}</a></body></html>"""
+    return HttpResponse(html)
+
+
+def sitemap(request):
+    base = settings.FRONTEND_URL
+    urls = [("", "daily", "1.0"), ("/games", "daily", "0.9"), ("/events", "daily", "0.9"), ("/combos", "weekly", "0.8"),
+            ("/live", "always", "0.8"), ("/reviews", "weekly", "0.6"), ("/happy-hours", "weekly", "0.7"), ("/about", "monthly", "0.6"),
+            ("/contact", "monthly", "0.6"), ("/faq", "monthly", "0.5"), ("/rules", "yearly", "0.4"),
+            ("/terms", "yearly", "0.3"), ("/privacy", "yearly", "0.3"), ("/cancellation-policy", "yearly", "0.3"),
+            ("/arcade", "monthly", "0.4"), ("/menu", "weekly", "0.7"), ("/signup", "yearly", "0.5")]
+    for g in m.Game.objects.filter(status="active").only("uid", "updated_at"):
+        urls.append((f"/games/{g.uid}", "weekly", "0.8"))
+    for e in m.Event.objects.filter(status="active", date__gte=timezone.localdate()).only("uid"):
+        urls.append((f"/events/{e.uid}", "daily", "0.9"))
+    for c in m.ComboPack.objects.filter(status="active").only("uid"):
+        urls.append((f"/combos/{c.uid}", "weekly", "0.7"))
+    body = "".join(f"<url><loc>{base}{u}</loc><changefreq>{f}</changefreq><priority>{p}</priority></url>" for u, f, p in urls)
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'
+    return HttpResponse(xml, content_type="application/xml")
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def feedback(request):
+    """Public feedback box + Google-review funnel. Signed-in users are linked automatically."""
+    d = request.data
+    rating = d.get("rating")
+    try:
+        rating = int(rating) if rating not in (None, "") else None
+    except (TypeError, ValueError):
+        rating = None
+    if rating is not None and not 1 <= rating <= 5:
+        raise ValidationError({"rating": "Rating must be 1 to 5 stars."})
+    message = (d.get("message") or "").strip()[:3000]
+    if rating is None and not message:
+        raise ValidationError({"message": "Tell us a little about your visit."})
+    user = request.user if request.user.is_authenticated else None
+    fb = m.Feedback.objects.create(
+        user=user, rating=rating, message=message, sent_to_google=bool(d.get("sent_to_google")),
+        name=((d.get("name") or (user.full_name if user else "")) or "").strip()[:120],
+        contact=((d.get("contact") or (user.email if user and user.email else "")) or "").strip()[:254],
+        ip=client_ip(request),
+    )
+    log(request, "feedback_received", "feedback", str(fb.uid), rating=rating)
+    return Response({"ok": True, "id": str(fb.uid)}, status=201)
+
+
+# ───────────── reviews ─────────────
+def _google_reviews():
+    """Live Google rating + latest reviews via the Places API (cached 6 h). None when no API key is configured."""
+    from django.core.cache import cache
+
+    if not (settings.GOOGLE_PLACES_API_KEY and settings.GOOGLE_PLACE_ID):
+        return None
+    cached = cache.get("google-reviews")
+    if cached is not None:
+        return cached or None
+    import requests
+
+    try:
+        r = requests.get("https://maps.googleapis.com/maps/api/place/details/json", timeout=6, params={
+            "place_id": settings.GOOGLE_PLACE_ID, "key": settings.GOOGLE_PLACES_API_KEY, "language": "en",
+            "fields": "name,rating,user_ratings_total,reviews,url", "reviews_sort": "newest"})
+        res = r.json().get("result") or {}
+        data = {
+            "name": res.get("name"), "rating": res.get("rating"), "total": res.get("user_ratings_total"), "url": res.get("url"),
+            "reviews": [{"author": x.get("author_name"), "photo": x.get("profile_photo_url"), "rating": x.get("rating"),
+                         "text": x.get("text"), "when": x.get("relative_time_description"), "time": x.get("time")}
+                        for x in res.get("reviews", [])],
+        } if res else {}
+    except Exception:  # Google unreachable: show on-site reviews only, retry in 10 min
+        cache.set("google-reviews", {}, 600)
+        return None
+    cache.set("google-reviews", data, 6 * 3600)
+    return data or None
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def reviews(request):
+    """Reviews page: Google (if configured) + reviews visitors left here that staff published."""
+    st = m.SiteSetting.get()
+    pub = m.Feedback.objects.filter(published=True).exclude(message="").select_related("user", "user__avatar").order_by("-created_at")[:60]
+    rated = m.Feedback.objects.filter(published=True).exclude(rating=None)
+    return Response({
+        "google": _google_reviews(),
+        "google_review_url": st.google_review_url,
+        "maps_query": settings.GOOGLE_MAPS_QUERY,
+        "site": {
+            "average": round(sum(rated.values_list("rating", flat=True)) / rated.count(), 1) if rated.exists() else None,
+            "count": rated.count(),
+            "reviews": [{
+                "id": str(f.uid), "name": (f.user.full_name if f.user else f.name) or "Guest", "rating": f.rating, "text": f.message,
+                "created_at": f.created_at,
+                "avatar_url": file_url(f.user.avatar) if f.user and f.user.avatar_id else None,
+                "avatar_preset": f.user.avatar_preset if f.user else "",
+            } for f in pub],
+        },
+    })
+
+
+# ───────────── live café (public, read-only) ─────────────
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def live(request):
+    """Current status of every place on the café floor (no customer or staff details)."""
+    from hub.services import live as live_svc
+
+    return Response(live_svc.snapshot())

@@ -1,0 +1,32 @@
+# Secrets & local data — never commit
+.env
+.env.*
+credentials/
+*.pem
+*.key
+*service-account*.json
+client_secret*.json
+
+# Databases, backups, uploads
+db.sqlite3
+*.sqlite3
+backups/
+*.dqdbak
+media/
+staticfiles/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

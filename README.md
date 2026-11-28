@@ -1,0 +1,186 @@
+# DQD Gaming Hub — v2
+
+Booking platform for a gaming lounge in Kochi: PS5 stations, racing simulator, pool table and a private mini theatre,
+with guest bookings over WhatsApp, player accounts with QR tickets and loyalty points, a live 3D view of the café,
+an admin console, festival seasons with greeting emails, notifications and encrypted storage.
+
+| Part | Folder | Stack |
+|---|---|---|
+| API | `backend/` (this repo) | Django 6, DRF, SimpleJWT, Channels (WebSockets), Celery + Redis, PostgreSQL |
+| Website | `frontend/` | React 19, Vite, Framer Motion, Three.js (React Three Fiber), Recharts |
+
+**Going live:** [DEPLOYMENT.md](DEPLOYMENT.md) — one-command Oracle Cloud setup, Netlify option, SSL, Resend email,
+updates, backups and every server command.
+
+---
+
+## 1. How the website works
+
+### Visitors (no account)
+- **Home** — hero, featured slides, live counters (*website visitors · bookings made · happy customers*, real numbers
+  with a `+`), games, events, happy hours, combos, food menu, the private theatre and reviews. Phones get their own layout.
+- **Games** — grouped by category in collapsible rows; open a row to see its games. Every card has **Book**,
+  **WhatsApp** and **Share**. A game opens its details page.
+- **Book without sign in** — date, time and people → the request is saved (device info, optional Google email) and
+  WhatsApp opens with the details. Staff turn it into a real booking with *Confirm*.
+- **Live café** (`/live`) — interactive 3D model (or an illustrated 2D plan) of the floor showing what is free, busy,
+  reserved or under maintenance, updated in real time over WebSockets. Busy places show people, the PS5 TVs show the
+  booked game's cover, and you see player counts and timings. No customer names are ever shown.
+- **Menu**, **Reviews** (Google reviews + write your own), **Feedback**, **Arcade** (six free canvas games:
+  Six Machine cricket, Penalty King, Kochi Night Drift, Pulse Breaker, Orbit Hop, Sky Stack), info pages.
+- **Install as an app** — Chrome/Edge/Android "Install app" and iPhone "Add to Home Screen" open with a logo
+  splash screen (icons in every size, iOS launch images, offline-capable service worker).
+
+### Players (account)
+- Sign up with email OTP, sign in with email/mobile + password or Google.
+- Book games, combos, events and the theatre; bookings stay *pending* until staff approve; e-ticket PDF with QR.
+- **Loyalty points** are added automatically when an approved booking is **completed** (staff press Complete, or it
+  completes itself 30 minutes after its end time). Claim them on a booking once you reach the threshold.
+- **Birthday treat** (discount within a few days of the birthday) and a birthday greeting on the dashboard.
+- **Notifications bell** — offers and festival wishes from the team, with attachments.
+- Profile with 20 cartoon avatars or your own photo, theme switch, mobile bottom bar.
+
+### Staff
+- Roles: **Super Admin** and **Admin/staff** with per-feature permissions. Staff sign-ins need an emailed one-time code.
+- Collapsible sidebar (the section you're in opens itself), quick search (Ctrl K), themed dropdowns everywhere.
+- **Dashboard**: charts, online-now (who is signed in: name, time, IP, device), recent activity.
+- **Bookings**, QR **scanner**, WhatsApp requests, walk-in bookings.
+- **Live café console**: start/end sessions, reserve, maintenance; booking-driven places update themselves.
+- **Screens & spaces**: PS5 Station 1–3, Mini Theatre and Pool Table are linked to the live floor. Rename them, change
+  seats, add more; the *In service / Maintenance* switch freezes a place on the live view with a maintenance badge.
+- Catalogue: games (hourly rates, loyalty points), events, combos, happy hours, food & drinks (with original/offer price).
+- **Customers** (add without a password → emailed temporary password; update / suspend / delete; full profile with
+  bookings, activity, sign-ins and points), **Staff**, **Loyalty**, **Birthdays**, **Feedback & reviews**.
+- **Notifications & emails**: write a subject and note, attach a document if needed, send in-app and/or by email to
+  all players, a filtered group (booked/played in N days, inactive for N days, points, birthday month, joined…) or
+  hand-picked players. History shows reads and emails sent.
+- **Website visitors**: online now, today, 14-day chart, every browser with IP, device, pages and email (when known).
+- **Revenue & expenses**, **Activity logs** (who changed what, field by field), **Vitals**, **Backups**, **Firewall**,
+  **Settings** (opening hours, *closed today* switch, loyalty rules, Google review link, home counters, seasons,
+  festival greetings).
+
+### Festivals (season mode)
+- Dates are found automatically for every year: fixed dates, Easter by the Computus, and Diwali / Onam / Ramadan /
+  Eid / Bakrid from the sun and moon (published table where available, overridable in Settings).
+- Effects start before the festival (New Year: animations on 31 Dec, the greeting appears at 12:00 AM on 1 Jan).
+- On the festival day (00:05): every staff member gets a **different** personal wish + quote (some in Malayalam,
+  never about games); then players who **completed a booking in the last 2 months** get one festive message with
+  Malayalam slang that invites them to book (also in their notifications bell). Nobody is mailed twice.
+
+### Automatic jobs (Celery beat)
+
+| Job | When |
+|---|---|
+| Live café follows the booking calendar | every minute |
+| Complete finished bookings + add loyalty points | every 10 minutes |
+| Festival check + greeting emails on the day | daily 00:05 |
+| Birthday wishes (staff mail with photo, player greeting) | daily 08:00 |
+| Encrypted monthly backup emailed to super admins | 1st of the month, 03:15 |
+| Cleanup (expired codes, old anonymous visitors) | Mondays 04:30 |
+
+Run any of them by hand with `python manage.py trigger …` (section 4).
+
+### Security & performance
+- Built-in firewall (allow/block lists, automatic bans for scanners, probes, injection attempts, floods and honeypot
+  hits), security headers, rate limits on every public endpoint.
+- 15-minute lockout after repeated wrong passwords **or** wrong OTPs; staff sign-in needs an emailed code.
+- Every image and file is stored **encrypted in the database** (images re-encoded to WebP, HEIC accepted) and
+  decrypted on the fly with Redis caching and long browser caching. Backups are encrypted; restore uploads are never kept.
+- Public UUIDs in every URL and API (numeric ids never leave the server). Full audit trail: created/updated by and when.
+- Redis caches the public pages; Celery handles email and background work; gunicorn + uvicorn workers (ASGI).
+
+---
+
+## 2. Run it locally
+
+Requirements: Docker Desktop (recommended) — or Python 3.12+, Node 20+ and **PostgreSQL** (the only database; no SQLite).
+Redis is optional in development.
+
+```bash
+# Docker (Postgres + Redis + API + worker + beat). Folders: <dir>/backend and <dir>/frontend side by side.
+cd backend
+docker compose up --build            # API http://localhost:8000/api
+docker compose exec backend python manage.py createsuperuser
+
+# Website (second terminal)
+cd frontend
+npm install
+npm run dev                          # http://localhost:5173
+```
+
+Without Docker: create a PostgreSQL database and user (or start only the database: `docker compose up -d db` —
+it listens on `localhost:5432`, matching `.env`), then `python -m venv .venv`, `pip install -r requirements.txt`,
+`python manage.py migrate`, `python manage.py runserver 8000` (keep `CELERY_TASK_ALWAYS_EAGER=True` when there's no Redis).
+
+Settings live in exactly two files: **`.env`** (development) and **`.env.production`** (server) — see
+[DEPLOYMENT.md § 8](DEPLOYMENT.md#8-environment-variables-envproduction) for every variable. Leave `RESEND_API_KEY`
+empty in development and emails are printed in the console.
+
+Sample data: `python manage.py seed_demo` (catalogue) · `python manage.py seed_qa` (QA accounts, DEBUG only).
+
+---
+
+## 3. Tests
+
+```bash
+docker compose exec backend python manage.py test hub    # API test suite
+cd ../frontend && npm test                               # live-café logic tests
+npm run build                                            # production build check
+```
+
+---
+
+## 4. Management commands
+
+```bash
+python manage.py trigger list                                   # everything below, with descriptions
+python manage.py trigger test-email you@example.com            # check Resend delivery
+python manage.py trigger season-check                          # festival check now
+python manage.py trigger season-greetings onam --dry-run       # who would get the festival mails
+python manage.py trigger season-greetings onam [--staff-only|--customers-only]
+python manage.py trigger birthdays | live-sync | auto-complete | cleanup
+python manage.py trigger monthly-backup --force
+python manage.py trigger notify "Subject" "Message" --email --to recent
+# add --async to queue a job on Celery instead of running it in the terminal
+
+python manage.py season status | list | on <key> | auto | off | preview <date> | date <key> <date>
+python manage.py firewall list | ban <ip> --minutes 120 | unban <ip> | clear-auto
+python manage.py send_monthly_backup [--force]
+python manage.py import_legacy_users <v1-database-file>        # one-time: read accounts from the old v1 site into PostgreSQL
+```
+
+---
+
+## 5. Health checks
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /api/health` | Liveness |
+| `GET /api/health/ready` | Database, cache and task queue reachable (503 if not) |
+
+---
+
+## 6. Project layout
+
+```
+backend/
+  config/settings/{base,development,production}.py   settings (+ Celery beat schedule, Channels)
+  hub/models.py              data model
+  hub/views/                 public, auth, member, admin, health APIs
+  hub/services/              booking & pricing, loyalty, live café, seasons + astro dates, festival mail,
+                             broadcasts, visits, files (encryption), backups, firewall helpers, emails
+  hub/mail_backends.py       Resend email backend
+  hub/firewall.py            firewall + security-header middleware
+  hub/consumers.py           live café WebSocket
+  hub/management/commands/   trigger, season, firewall, seeds, backups
+  hub/templates/emails/      branded HTML emails
+  deploy/                    oracle-setup.sh, update.sh, backup-db.sh, Caddyfile.api
+  docker-compose.yml         development · docker-compose.prod.yml production · docker-compose.api.yml API-only
+frontend/
+  src/pages/                 public site, player dashboard, admin console
+  src/live/                  3D scene, 2D plan, live data hook
+  src/arcade/                canvas games + drawn sprites
+  src/components/            layout, cards, booking flow, season art, themed Select
+  public/                    logo, icons/, splash/, manifest.webmanifest, sw.js
+  netlify.toml               Netlify build + redirects
+```

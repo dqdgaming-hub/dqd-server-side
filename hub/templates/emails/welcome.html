@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">Welcome to the squad, {{ name }}!</h1>
+<p style="margin:0 0 16px;color:#c4cad5;font-size:15px;line-height:1.6;">Your account is ready. Every hour you play earns loyalty points, and members get first access to events and the best offers.</p>
+<p style="margin:0;"><a href="{{ site }}/dashboard" style="display:inline-block;background:#38bdf8;color:#04121c;padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none;">Book your first session</a></p>
+{% endblock %}

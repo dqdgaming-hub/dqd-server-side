@@ -1,0 +1,9 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">Booking received</h1>
+<p style="margin:0;color:#c4cad5;font-size:15px;line-height:1.6;">Hi {{ b.customer_name }}, we&rsquo;ve got your request. Our team will approve it shortly and email your e-ticket.</p>
+{% include "emails/_booking_table.html" %}
+<div style="background:#16240f;border:1px solid #3b5a1e;border-radius:14px;padding:14px 16px;color:#d6ffb0;font-size:14px;line-height:1.5;">
+  <strong>Next step:</strong> please call <a href="tel:{{ venue_phone }}" style="color:#a3e635;">{{ venue_phone }}</a> to confirm your slot. Payment is collected at the venue.
+</div>
+<p style="margin:22px 0 0;"><a href="{{ my_url }}" style="display:inline-block;background:#38bdf8;color:#04121c;padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none;">View my bookings</a></p>
+{% endblock %}

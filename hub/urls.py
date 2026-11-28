@@ -1,0 +1,106 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from hub.views import admin, auth, health, member, public
+
+router = DefaultRouter(trailing_slash=False)
+router.register("games", admin.GameViewSet, basename="admin-games")
+router.register("screens", admin.ScreenViewSet, basename="admin-screens")
+router.register("events", admin.EventViewSet, basename="admin-events")
+router.register("combos", admin.ComboViewSet, basename="admin-combos")
+router.register("happy-hours", admin.HappyHourViewSet, basename="admin-happy-hours")
+router.register("menu", admin.MenuItemViewSet, basename="admin-menu")
+router.register("customers", admin.CustomerViewSet, basename="admin-customers")
+router.register("staff", admin.StaffViewSet, basename="admin-staff")
+router.register("finance", admin.FinanceViewSet, basename="admin-finance")
+
+# Rate limits on sensitive public endpoints.
+for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.google_login, "auth"), (auth.signup_start, "otp"),
+                    (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
+                    (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
+                    (public.quote_view, "booking"), (public.feedback, "lead")]:
+    view.cls.throttle_scope = scope
+
+urlpatterns = [
+    # health
+    path("health", health.live),
+    path("health/ready", health.ready),
+    # public
+    path("home", public.home),
+    path("site", public.site),
+    path("categories", public.categories),
+    path("catalog/<str:kind>", public.catalog_list),
+    path("catalog/<str:kind>/<uuid:pk>", public.catalog_item),
+    path("slots", public.slots),
+    path("quote", public.quote_view),
+    path("track/visit", public.track_visit),
+    path("stats", public.stats),
+    path("track/guest-booking", public.guest_lead),
+    path("files/<uuid:pk>", public.serve_file),
+    path("season", public.season),
+    path("feedback", public.feedback),
+    path("menu", public.menu),
+    path("reviews", public.reviews),
+    path("live", public.live),
+    # auth
+    path("auth/login", auth.login),
+    path("auth/login/verify", auth.login_verify),
+    path("auth/google", auth.google_login),
+    path("auth/signup", auth.signup_start),
+    path("auth/signup/verify", auth.signup_verify),
+    path("auth/otp/resend", auth.otp_resend),
+    path("auth/forgot", auth.forgot_password),
+    path("auth/reset", auth.reset_password),
+    path("auth/refresh", auth.refresh),
+    path("auth/logout", auth.logout),
+    path("auth/me", auth.me),
+    path("auth/me/avatar", auth.avatar),
+    path("auth/me/password", auth.change_password),
+    # member
+    path("me/bookings", member.my_bookings),
+    path("me/bookings/<str:code>/cancel", member.cancel_booking),
+    path("me/loyalty", member.my_loyalty),
+    path("me/notifications", member.my_notifications),
+    path("me/notifications/read", member.read_notifications),
+    path("me/notifications/<uuid:pk>/attachment", member.notification_attachment),
+    path("tickets/<str:code>.pdf", member.ticket),
+    path("tickets/<str:code>/qr", member.ticket_qr),
+    # admin
+    path("admin/dashboard", admin.dashboard),
+    path("admin/vitals", admin.vitals),
+    path("admin/categories", admin.categories),
+    path("admin/permissions", admin.permission_catalog),
+    path("admin/user-search", admin.user_search),
+    path("admin/bookings", admin.bookings),
+    path("admin/bookings/<str:code>", admin.booking_detail),
+    path("admin/bookings/<str:code>/<str:op>", admin.booking_action),
+    path("admin/scan", admin.scan),
+    path("admin/loyalty", admin.loyalty),
+    path("admin/leads", admin.leads),
+    path("admin/leads/<uuid:pk>/contacted", admin.lead_contacted),
+    path("admin/leads/<uuid:pk>/confirm", admin.lead_confirm),
+    path("admin/leads/<uuid:pk>/reject", admin.lead_reject),
+    path("admin/feedback", admin.feedback_list),
+    path("admin/feedback/<uuid:pk>", admin.feedback_update),
+    path("admin/visitors", admin.visitors),
+    path("admin/broadcasts", admin.broadcasts_view),
+    path("admin/broadcasts/preview", admin.broadcast_preview),
+    path("admin/broadcasts/<uuid:pk>/attachment", admin.broadcast_attachment),
+    path("admin/season-greetings", admin.season_greetings_now),
+    path("admin/logs", admin.logs),
+    path("admin/finance-summary", admin.finance_summary),
+    path("admin/backups", admin.backups),
+    path("admin/backups/restore", admin.restore),
+    path("admin/backups/<uuid:pk>/download", admin.backup_download),
+    path("admin/backups/run-monthly", admin.run_monthly),
+    path("admin/site-settings", admin.site_settings),
+    path("admin/birthdays", admin.birthdays),
+    path("admin/staff-birthdays", admin.staff_birthdays),
+    path("admin/live", admin.live_admin),
+    path("admin/online", admin.online_now),
+    path("admin/firewall", admin.firewall_rules),
+    path("admin/firewall/<uuid:pk>", admin.firewall_rule),
+    path("admin/people/<uuid:pk>/profile", admin.person_detail),
+    path("admin/live/<str:code>/<str:action>", admin.live_action),
+    path("admin/", include(router.urls)),
+]

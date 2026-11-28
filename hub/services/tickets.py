@@ -1,0 +1,131 @@
+"""Signed QR tokens + branded PDF ticket generation."""
+from io import BytesIO
+from pathlib import Path
+
+import qrcode
+from django.conf import settings
+from django.core import signing
+from django.utils import timezone
+from reportlab.lib.colors import HexColor
+from reportlab.lib.pagesizes import landscape
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+
+SALT = "dqd-ticket-v2"
+LOGO = Path(__file__).resolve().parent.parent / "static" / "brand" / "logo.png"
+
+INK = HexColor("#0B0C10")
+PANEL = HexColor("#15171D")
+ICE = HexColor("#38BDF8")
+MINT = HexColor("#34D399")
+LIME = HexColor("#A3E635")
+MUTED = HexColor("#8B93A3")
+WHITE = HexColor("#F2F4F8")
+
+
+def ticket_token(booking):
+    return signing.dumps({"b": str(booking.id), "c": booking.code}, salt=SALT, compress=True)
+
+
+def read_token(token):
+    """Returns booking id or raises signing.BadSignature."""
+    data = signing.loads(token.strip(), salt=SALT)
+    return data["b"]
+
+
+def qr_png(data, fill="#0B1220", back="#FFFFFF"):
+    qr = qrcode.QRCode(border=2, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(data)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color=fill, back_color=back)
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _round(c, x, y, w, h, r, fill):
+    c.setFillColor(fill)
+    c.roundRect(x, y, w, h, r, stroke=0, fill=1)
+
+
+def ticket_pdf(booking) -> bytes:
+    W, H = landscape((300, 620))  # wide ticket
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=(W, H))
+    c.setTitle(f"DQD Gaming ticket {booking.code}")
+    _round(c, 0, 0, W, H, 0, INK)
+    _round(c, 14, 14, W - 28, H - 28, 22, PANEL)
+
+    # glow strip
+    c.setFillColor(ICE)
+    c.roundRect(14, H - 20, (W - 28) * 0.55, 6, 3, stroke=0, fill=1)
+    c.setFillColor(MINT)
+    c.roundRect(14 + (W - 28) * 0.55, H - 20, (W - 28) * 0.45, 6, 3, stroke=0, fill=1)
+
+    if LOGO.exists():
+        c.drawImage(ImageReader(str(LOGO)), 34, H - 92, width=64, height=59, mask="auto")
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 20)
+    c.drawString(110, H - 58, settings.VENUE_NAME)
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 9)
+    c.drawString(110, H - 74, "E-TICKET  •  Show this QR at the counter")
+
+    start = timezone.localtime(booking.start_at)
+    end = timezone.localtime(booking.end_at)
+    kind = {"game": "GAME SESSION", "event": "EVENT PASS", "combo": "COMBO PACK"}[booking.kind]
+    c.setFillColor(MINT)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(34, H - 110, kind)
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(34, H - 130, booking.item_title[:34])
+
+    fields = [
+        ("DATE", f"{start:%a, %d %b %Y}"), ("TIME", f"{start:%I:%M %p} - {end:%I:%M %p}"), ("PLAYERS", str(booking.players)),
+        ("NAME", booking.customer_name), ("SCREEN", booking.screen.name if booking.screen else "-"), ("BOOKING ID", booking.code),
+        ("AMOUNT", f"Rs. {booking.total}"),
+        ("PAYMENT", "Pay at venue" if booking.payment_status == "unpaid" else booking.get_payment_status_display()),
+    ]
+    cols = [34, 168, 318]
+    widths = [128, 144, 90]
+    for i, (label, value) in enumerate(fields):
+        col, row = i % 3, i // 3
+        x, y = cols[col], 144 - row * 35
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 7.5)
+        c.drawString(x, y, label)
+        c.setFillColor(WHITE)
+        c.setFont("Helvetica-Bold", 10.5)
+        while value and c.stringWidth(value, "Helvetica-Bold", 10.5) > widths[col]:
+            value = value[:-2] + "…" if not value.endswith("…") else value[:-2] + "…"
+        c.drawString(x, y - 14, value)
+
+    # perforation
+    px = W - 190
+    c.setStrokeColor(HexColor("#2A2F3B"))
+    c.setDash(4, 5)
+    c.line(px, 30, px, H - 30)
+    c.setDash()
+    for yy in (14, H - 14):
+        c.setFillColor(INK)
+        c.circle(px, yy, 10, stroke=0, fill=1)
+
+    qr = ImageReader(BytesIO(qr_png(ticket_token(booking))))
+    _round(c, px + 22, H - 190, 146, 146, 14, WHITE)
+    c.drawImage(qr, px + 28, H - 184, width=134, height=134)
+    c.setFillColor(ICE)
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(px + 95, H - 212, booking.code)
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 7.5)
+    c.drawCentredString(px + 95, H - 226, "Scan at entry")
+
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 7.5)
+    c.drawString(34, 24, f"{settings.VENUE_ADDRESS}  •  {settings.VENUE_PHONE}"[:110])
+    c.setFillColor(LIME)
+    c.drawString(34, 36, "Please call us after booking to confirm your slot. Payment is collected at the venue.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()

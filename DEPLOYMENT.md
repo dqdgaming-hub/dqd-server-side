@@ -1,0 +1,210 @@
+# Deploying DQD Gaming Hub
+
+Everything you need to put the site online — the one-command Oracle Cloud setup, the Netlify option, SSL, email
+(Resend), updates, backups and the management commands you'll actually use on a server.
+
+- **Backend** (this folder): Django 6 API + Celery worker/beat + PostgreSQL + Redis, all in Docker.
+- **Frontend** (`../frontend`): React build — served by the same server **or** by Netlify.
+- **HTTPS**: Caddy gets and renews Let's Encrypt certificates automatically. Netlify does the same for the website.
+- **Settings**: exactly two env files — `.env` (your laptop) and `.env.production` (the server). Nothing else.
+
+---
+
+## 1. Pick a layout
+
+| | **A. Everything on one server** (simplest) | **B. Website on Netlify, API on the server** |
+|---|---|---|
+| Website | `https://dqdgaming.com` (Caddy on the server) | `https://dqdgaming.com` (Netlify CDN) |
+| API | `https://dqdgaming.com/api` | `https://api.dqdgaming.com/api` |
+| DNS | `dqdgaming.com`, `www` → server IP | `api` → server IP; `dqdgaming.com`, `www` → Netlify |
+| `DEPLOY_MODE` | `full` | `api` |
+
+Both run on an Oracle Cloud **Always Free** VM (Ampere A1 ARM, 2–4 OCPU / 12–24 GB is plenty; the 1 GB AMD
+micro works too — the script adds swap). Any Ubuntu 22.04/24.04 VPS (AI Cloud, DigitalOcean, Hetzner…) works the same.
+
+---
+
+## 2. Oracle Cloud: create the VM (once)
+
+1. **Compute → Instances → Create instance** — image *Canonical Ubuntu 24.04*, shape *VM.Standard.A1.Flex*
+   (Always Free). Add your SSH public key. Create.
+2. **Open the ports in the cloud firewall**: Networking → Virtual Cloud Networks → your VCN → Security Lists →
+   *Default Security List* → **Add Ingress Rules**:
+   - Source `0.0.0.0/0`, TCP, destination port **80**
+   - Source `0.0.0.0/0`, TCP, destination port **443**
+   - Source `0.0.0.0/0`, UDP, destination port **443** (HTTP/3, optional)
+3. Note the VM's **public IP** and point your DNS at it (layout table above). Wait until `ping dqdgaming.com`
+   shows the IP — certificates are issued only after DNS is correct.
+
+---
+
+## 3. One-command setup
+
+Copy the project to the server (keep `backend/` and `frontend/` side by side):
+
+```bash
+# from your computer — either rsync the folder…
+rsync -az --exclude node_modules --exclude dist --exclude .env ./dqdgaming/ ubuntu@SERVER_IP:~/dqdgaming/
+# …or clone your repositories on the server
+ssh ubuntu@SERVER_IP
+git clone <your-backend-repo> ~/dqdgaming/backend && git clone <your-frontend-repo> ~/dqdgaming/frontend
+```
+
+Then on the server:
+
+```bash
+cd ~/dqdgaming
+bash backend/deploy/oracle-setup.sh
+```
+
+It asks for your **domain**, **layout (A or B)**, an **email for SSL notices** and your **Resend API key**, then:
+
+- installs Docker, opens 80/443 in the VM's own firewall (Oracle images block them), adds swap on small VMs;
+- writes `backend/.env.production` with **random secrets** (Django, JWT, file-encryption key, backup passphrase, DB password);
+- builds and starts PostgreSQL, Redis, the API, the Celery worker + scheduler and Caddy (HTTPS);
+- runs `check --deploy`, asks you to create the **super admin**, and schedules a **daily database backup** (02:30, 14 days kept).
+
+Open `https://dqdgaming.com` (or `https://api.dqdgaming.com/api/health` for layout B). The first request triggers the
+certificate — give it a few seconds.
+
+> **Back up `backend/.env.production`** (password manager / offline). Without `FILE_ENCRYPTION_KEY` and
+> `BACKUP_PASSPHRASE`, stored images and backups cannot be decrypted. Re-running the script never rotates them.
+
+---
+
+## 4. Layout B: the website on Netlify
+
+1. Push `frontend/` to GitHub/GitLab and **Add new site → Import an existing project** on Netlify.
+2. `frontend/netlify.toml` already sets the build (`npm run build`, publish `dist`), Node 22, SPA routing, caching and
+   the proxies for `/share/*` and `/sitemap.xml`. **Replace `api.dqdgaming.com`** in it with your API domain
+   (or set `VITE_API_URL=https://api.<domain>/api` under *Site settings → Environment variables*).
+3. *Domain management* → add `dqdgaming.com` + `www` and follow Netlify's DNS instructions. HTTPS is automatic.
+4. On the server, `.env.production` must allow the Netlify site (the script does this for your domain):
+   `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` = `https://dqdgaming.com,https://www.dqdgaming.com`
+   (add `https://<site>.netlify.app` too if you want the Netlify preview URL to work), `FRONTEND_URL=https://dqdgaming.com`,
+   `API_PUBLIC_URL=https://api.dqdgaming.com`. After editing: `bash backend/deploy/update.sh`.
+
+---
+
+## 5. Email with Resend
+
+1. <https://resend.com> → **Domains → Add domain** (e.g. `dqdgaming.com`) and add the DNS records it shows
+   (SPF/DKIM TXT + MX for bounces). Wait for *Verified*.
+2. **API Keys → Create** (permission: *Sending access*). Put it in `.env.production`:
+   ```
+   RESEND_API_KEY=re_xxxxxxxxx
+   DEFAULT_FROM_EMAIL=DQD Gaming Hub <no-reply@dqdgaming.com>
+   EMAIL_BACKEND=
+   ```
+   (`EMAIL_BACKEND` empty = use Resend whenever a key is set.) Apply with `bash backend/deploy/update.sh`.
+3. Test: `docker compose -f docker-compose.prod.yml --env-file .env.production exec backend python manage.py trigger test-email you@example.com`
+
+Development: leave `RESEND_API_KEY` empty in `.env` and emails are printed in the backend console.
+
+---
+
+## 6. Everyday server commands
+
+Run these in `~/dqdgaming/backend`. To keep them short, create an alias once:
+
+```bash
+echo "alias dqd='sudo docker compose -f ~/dqdgaming/backend/docker-compose.prod.yml --env-file ~/dqdgaming/backend/.env.production'" >> ~/.bashrc && source ~/.bashrc
+# layout B: add  -f ~/dqdgaming/backend/docker-compose.api.yml  after the first -f
+```
+
+| Task | Command |
+|---|---|
+| Update to the latest code | `bash ~/dqdgaming/backend/deploy/update.sh` |
+| Status / health | `dqd ps` · `curl -s https://dqdgaming.com/api/health` |
+| Logs | `dqd logs -f --tail 100 backend` (also `worker`, `beat`, `web` / `api-proxy`) |
+| Restart everything | `dqd restart` |
+| Stop / start | `dqd down` · `dqd up -d` |
+| Django shell | `dqd exec backend python manage.py shell` |
+| Database shell | `dqd exec db psql -U dqd dqdgaming` |
+
+### Management commands you need on a server
+
+| Command (`dqd exec backend python manage.py …`) | When |
+|---|---|
+| `migrate` | Runs automatically on every start (`RUN_MIGRATIONS=1`); run by hand only if asked. |
+| `createsuperuser` | First super admin (the setup script asks). More staff are added in the admin console. |
+| `check --deploy` | After changing `.env.production` — security sanity check. |
+| `trigger test-email you@example.com` | Check that Resend works. |
+| `trigger list` | Every scheduled job you can run by hand. |
+| `trigger season-check` | Run the 12:05 AM festival check now. |
+| `trigger season-greetings onam --dry-run` / `trigger season-greetings onam` | Preview / send festival emails (staff first, then players who completed a booking in the last 2 months). Never mails anyone twice. |
+| `trigger birthdays` | Send today's birthday wishes. |
+| `trigger live-sync` | Re-sync the live café with bookings. |
+| `trigger auto-complete` | Complete finished bookings and add loyalty points. |
+| `trigger monthly-backup --force` | Build + email the encrypted monthly backup now. |
+| `trigger notify "Subject" "Message" --email --to recent` | Message players (in-app + email). |
+| `season status` · `season on christmas` · `season auto` | Inspect / force festival effects. |
+| `firewall list` · `firewall unban 1.2.3.4` · `firewall ban 1.2.3.4 --minutes 1440` | Built-in firewall. |
+| `send_monthly_backup` | Same as `trigger monthly-backup` (cron-friendly). |
+
+### Scheduled jobs (Celery beat — already running)
+
+| Job | When |
+|---|---|
+| Live café ← bookings | every minute |
+| Auto-complete finished bookings + loyalty points | every 10 minutes |
+| Festival check (+ greeting emails on the festival day) | daily 00:05 |
+| Birthday wishes | daily 08:00 |
+| Encrypted monthly backup (emailed to super admins) | 1st of the month, 03:15 |
+| Cleanup (expired codes, old anonymous visitors) | Mondays 04:30 |
+
+---
+
+## 7. Backups and restore
+
+- **Database dump**: daily at 02:30 to `~/dqdgaming/backups-db/dqd-YYYY-MM-DD.sql.gz` (14 days). Run now:
+  `bash ~/dqdgaming/backend/deploy/backup-db.sh`. Copy them off the server regularly (`scp`, rclone to Drive…).
+- **Restore a dump**:
+  ```bash
+  dqd stop backend worker beat
+  gunzip -c ~/dqdgaming/backups-db/dqd-2026-11-28.sql.gz | dqd exec -T db psql -U dqd dqdgaming
+  dqd start backend worker beat
+  ```
+- **App backups** (encrypted `.dqdbak`): Admin → Backups (download / restore). Restore uploads are never stored.
+
+---
+
+## 8. Environment variables (`.env.production`)
+
+| Variable | Meaning |
+|---|---|
+| `DEPLOY_MODE` | `full` (site + API here) or `api` (site on Netlify) |
+| `DOMAIN`, `API_DOMAIN`, `ACME_EMAIL` | Your domain, API sub-domain (layout B) and the email Let's Encrypt writes to |
+| `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY` | Random secrets (generated) |
+| `FILE_ENCRYPTION_KEY` | Fernet key that encrypts every stored image/file (generated — **never lose it**) |
+| `BACKUP_PASSPHRASE` | Encrypts `.dqdbak` backups (generated — **never lose it**) |
+| `DJANGO_ALLOWED_HOSTS` | Host names the API answers to |
+| `FRONTEND_URL`, `API_PUBLIC_URL` | Public website URL; public API origin (used in emails, image links, share pages) |
+| `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Website origins allowed to call the API / live socket |
+| `WEB_CONCURRENCY` | API worker processes (3 is fine for 1–4 CPUs) |
+| `DB_*`, `POSTGRES_*` | Database (keep the two sets equal) |
+| `CELERY_*`, `CACHE_URL`, `CHANNEL_REDIS_URL` | Redis databases for jobs, cache/rate limits and WebSockets |
+| `RESEND_API_KEY`, `DEFAULT_FROM_EMAIL`, `EMAIL_BACKEND` | Email via Resend (leave `EMAIL_BACKEND` empty) |
+| `ADMIN_NOTIFY_EMAILS` | Extra addresses for booking alerts (empty = all admins) |
+| `ADMIN_LOGIN_OTP` | Staff confirm every sign-in with an emailed code (`True`) |
+| `FIREWALL_*` | Built-in firewall: on/off, requests per minute per IP, strikes before a ban, ban minutes, trusted IPs |
+| `GOOGLE_CLIENT_ID` | Google sign-in (add your domain to the OAuth client's *Authorized JavaScript origins*) |
+| `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID`, `GOOGLE_MAPS_QUERY` | Optional live Google reviews |
+| `WHATSAPP_NUMBER`, `VENUE_*`, `LOYALTY_POINTS_PER_HOUR` | Venue details |
+
+Frontend: `frontend/.env` (`VITE_API_URL=http://localhost:8000/api`) and `frontend/.env.production`
+(`VITE_API_URL=/api` for layout A; layout B sets it in `netlify.toml`). `VITE_` values are public — no secrets.
+
+---
+
+## 9. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Site doesn't load, browser times out | Ports 80/443 not open in the **Oracle Security List** (step 2.2) or DNS not pointing at the VM yet. |
+| "Certificate" errors right after setup | Wait a minute after DNS is correct, then `dqd restart web` (or `api-proxy`) and check `dqd logs web`. |
+| Website loads, API calls fail (layout B) | `VITE_API_URL` in Netlify, and CORS/CSRF/WEBSOCKET origins in `.env.production`. |
+| Live café says "updating every 15 s" | WebSocket blocked — check `WEBSOCKET_ALLOWED_ORIGINS` and that you open the site via the real domain. |
+| No emails | `trigger test-email …`; check `RESEND_API_KEY`, that the From domain is verified, and `dqd logs worker`. |
+| "Invalid HTTP_HOST" | Add the host to `DJANGO_ALLOWED_HOSTS`, then `update.sh`. |
+| Out of memory on the 1 GB VM | `WEB_CONCURRENCY=2`, and make sure swap is on (`swapon --show`). |
