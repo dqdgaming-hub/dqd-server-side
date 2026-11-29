@@ -1,16 +1,12 @@
-# DQD Gaming v2 — DEVELOPMENT stack (hot reload, Postgres + Redis + Celery).
-# Expects the frontend repo checked out next to this one:   <folder>/backend  and  <folder>/frontend
-#   .env holds the development settings (see DEPLOYMENT.md → Environment variables)
-#   docker compose up --build
-# Web: http://localhost:5173   API: http://localhost:8000/api   Health: http://localhost:8000/api/health/ready
+# DQD Gaming v2 — DEVELOPMENT stack (API with hot reload + Postgres + Redis + Celery).
+# The frontend is NOT in Docker: run it with `npm run dev` in ../frontend (http://localhost:5173).
+#   docker compose up -d --build
+# API: http://localhost:8000/api   Health: http://localhost:8000/api/health/ready
+# Database credentials come from .env (DB_NAME / DB_USER / DB_PASSWORD) — the only place to change them.
 name: dqd-dev
 
 x-dev-env: &dev-env
   DJANGO_SETTINGS_MODULE: config.settings.development
-  DB_ENGINE: django.db.backends.postgresql
-  DB_NAME: dqdgaming
-  DB_USER: dqd
-  DB_PASSWORD: dqd-dev-only
   DB_HOST: db
   DB_PORT: "5432"
   CELERY_TASK_ALWAYS_EAGER: "False"
@@ -31,10 +27,16 @@ x-api: &api
 services:
   db:
     image: postgres:17-alpine
-    environment: { POSTGRES_DB: dqdgaming, POSTGRES_USER: dqd, POSTGRES_PASSWORD: dqd-dev-only }
+    environment:
+      POSTGRES_DB: ${DB_NAME:-dqdgaming}
+      POSTGRES_USER: ${DB_USER:-dqd}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     volumes: [pgdata-dev:/var/lib/postgresql/data]
     ports: ["5432:5432"]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U dqd -d dqdgaming"], interval: 5s, retries: 20 }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      retries: 20
 
   redis:
     image: redis:7-alpine
@@ -56,13 +58,6 @@ services:
     <<: *api
     environment: *dev-env
     command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
-
-  frontend:
-    build: { context: ../frontend, target: dev }
-    environment: { VITE_API_URL: "http://localhost:8000/api" }
-    volumes: ["../frontend:/app", "/app/node_modules"]
-    ports: ["5173:5173"]
-    depends_on: [backend]
 
 volumes:
   pgdata-dev:

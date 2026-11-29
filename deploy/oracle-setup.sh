@@ -5,9 +5,10 @@
 #
 # What it does: installs Docker, opens ports 80/443 in the VM firewall, adds swap on small machines,
 # writes backend/.env.production (random secrets + your domain + Resend key), builds and starts the
-# stack with automatic HTTPS (Caddy + Let's Encrypt), creates the super admin and a daily DB backup.
+# API stack with automatic HTTPS for api.<domain> (Caddy + Let's Encrypt), creates the super admin and a
+# daily DB backup. The website is NOT on this server — it is deployed on Netlify (see DEPLOYMENT.md).
 #
-# Run it on the server, from the project folder that holds backend/ and frontend/:
+# Run it on the server, from the project folder that holds backend/:
 #     bash backend/deploy/oracle-setup.sh
 # Safe to re-run: existing settings and data are kept.
 # ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -20,7 +21,7 @@ say()  { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 note() { printf '  \033[0;33m%s\033[0m\n' "$*"; }
 die()  { printf '\n\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ -d "$BACK" ] && [ -d "$ROOT/frontend" ] || die "Run this from the project folder that contains backend/ and frontend/."
+[ -d "$BACK" ] || die "Run this from the project folder that contains backend/."
 [ "$(id -u)" -eq 0 ] && SUDO="" || SUDO="sudo"
 
 # ── 1. packages + Docker ─────────────────────────────────────────────────────────────────────
@@ -68,20 +69,16 @@ if [ ! -f "$ENVF" ] || grep -q 'CHANGE_ME' "$ENVF" || [ -z "$(get_kv DOMAIN)" ];
   [ -f "$ENVF" ] || : > "$ENVF"
   read -rp "  Your domain (e.g. dqdgaming.com): " DOMAIN
   [ -n "$DOMAIN" ] || die "A domain is needed for HTTPS."
-  echo "  Where should the website run?"
-  echo "    1) Website + API on this server (one domain, simplest)"
-  echo "    2) Website on Netlify, API on this server at api.$DOMAIN"
-  read -rp "  Choose 1 or 2 [1]: " MODE_PICK
   read -rp "  Email for SSL certificate notices (Let's Encrypt): " ACME
   read -rsp "  Resend API key (re_…, Enter to add later): " RESEND; echo
   read -rp "  Send emails from [DQD Gaming Hub <no-reply@$DOMAIN>]: " FROM
   FROM=${FROM:-"DQD Gaming Hub <no-reply@$DOMAIN>"}
   DBPASS=$(rand 32)
-  if [ "${MODE_PICK:-1}" = "2" ]; then MODE=api; API="https://api.$DOMAIN"; else MODE=full; API="https://$DOMAIN"; fi
+  API="https://api.$DOMAIN"
   ORIGINS="https://$DOMAIN,https://www.$DOMAIN"
   for kv in \
-    "DJANGO_SETTINGS_MODULE=config.settings.production" "DEPLOY_MODE=$MODE" "DOMAIN=$DOMAIN" "API_DOMAIN=api.$DOMAIN" "ACME_EMAIL=$ACME" \
-    "DJANGO_ALLOWED_HOSTS=$DOMAIN,www.$DOMAIN,api.$DOMAIN" "DJANGO_TIME_ZONE=Asia/Kolkata" \
+    "DJANGO_SETTINGS_MODULE=config.settings.production" "DOMAIN=$DOMAIN" "API_DOMAIN=api.$DOMAIN" "ACME_EMAIL=$ACME" \
+    "DJANGO_ALLOWED_HOSTS=api.$DOMAIN" "DJANGO_TIME_ZONE=Asia/Kolkata" \
     "FRONTEND_URL=https://$DOMAIN" "API_PUBLIC_URL=$API" "CORS_ALLOWED_ORIGINS=$ORIGINS" "CSRF_TRUSTED_ORIGINS=$ORIGINS" \
     "WEBSOCKET_ALLOWED_ORIGINS=$ORIGINS" "USE_X_FORWARDED_FOR=True" "SECURE_SSL_REDIRECT=True" "WEB_CONCURRENCY=3" \
     "DB_ENGINE=django.db.backends.postgresql" "DB_NAME=dqdgaming" "DB_USER=dqd" "DB_HOST=db" "DB_PORT=5432" \
@@ -102,15 +99,13 @@ if [ ! -f "$ENVF" ] || grep -q 'CHANGE_ME' "$ENVF" || [ -z "$(get_kv DOMAIN)" ];
   chmod 600 "$ENVF"
   note "Saved. Back it up somewhere safe: without FILE_ENCRYPTION_KEY and BACKUP_PASSPHRASE, images and backups can't be read."
 fi
-MODE=$(get_kv DEPLOY_MODE); MODE=${MODE:-full}
 DOMAIN=$(get_kv DOMAIN)
+API_DOMAIN=$(get_kv API_DOMAIN); API_DOMAIN=${API_DOMAIN:-api.$DOMAIN}
 
 # ── 5. build + start ─────────────────────────────────────────────────────────────────────────
 cd "$BACK"
-FILES=(-f docker-compose.prod.yml)
-[ "$MODE" = "api" ] && FILES+=(-f docker-compose.api.yml)
-COMPOSE=($DOCKER compose "${FILES[@]}" --env-file .env.production)
-say "Building and starting (mode: $MODE) — the first build takes a few minutes"
+COMPOSE=($DOCKER compose -f docker-compose.prod.yml --env-file .env.production)
+say "Building and starting the API stack — the first build takes a few minutes"
 "${COMPOSE[@]}" up -d --build --remove-orphans
 
 say "Waiting for the API to be healthy"
@@ -140,13 +135,8 @@ mkdir -p "$ROOT/backups-db"
 # ── 8. done ──────────────────────────────────────────────────────────────────────────────────
 IP=$(curl -fsS https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
 say "All set!"
-if [ "$MODE" = "api" ]; then
-  echo "  DNS:  A record  api.$DOMAIN → $IP"
-  echo "  API:  https://api.$DOMAIN/api/health   (certificate is issued on the first visit)"
-  echo "  Website: deploy frontend/ on Netlify (see DEPLOYMENT.md → Netlify), then point $DOMAIN to Netlify."
-else
-  echo "  DNS:  A records  $DOMAIN and www.$DOMAIN → $IP"
-  echo "  Site: https://$DOMAIN   (certificate is issued on the first visit)"
-fi
+echo "  DNS:  A record  $API_DOMAIN → $IP"
+echo "  API:  https://$API_DOMAIN/api/health   (certificate is issued on the first visit)"
+echo "  Website: deploy frontend/ on Netlify (DEPLOYMENT.md § 4), then point $DOMAIN and www.$DOMAIN to Netlify."
 echo "  Test email:   ${COMPOSE[*]} exec backend python manage.py trigger test-email you@example.com"
 echo "  Update later: bash backend/deploy/update.sh"

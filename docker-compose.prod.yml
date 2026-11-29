@@ -1,8 +1,7 @@
-# DQD Gaming v2 — PRODUCTION stack.
-# Expects ./backend (this repo) and ../frontend side by side, and .env.production filled in.
+# DQD Gaming v2 — PRODUCTION stack (API only; the website is deployed on Netlify, not in Docker).
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
-# The `web` service (Caddy) serves the built site with automatic HTTPS and proxies /api, /share and
-# /sitemap.xml to gunicorn. Only ports 80/443 are exposed; Postgres and Redis stay private.
+# Caddy terminates HTTPS (automatic Let's Encrypt) for https://$API_DOMAIN and proxies everything to gunicorn
+# (REST API, live café WebSocket, /share previews, /sitemap.xml). Only 80/443 are exposed; Postgres and Redis stay private.
 name: dqd
 
 x-api: &api
@@ -45,15 +44,17 @@ services:
     <<: *api
     command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
 
-  web:
-    build:
-      context: ../frontend
-      target: prod
-      args: { VITE_API_URL: /api }
+  caddy:
+    image: caddy:2-alpine
     restart: unless-stopped
-    environment: { DOMAIN: "${DOMAIN:?set DOMAIN in .env.production}" }
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?set API_DOMAIN in .env.production}"
+      ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env.production}"
     ports: ["80:80", "443:443", "443:443/udp"]
-    volumes: [caddydata:/data, caddyconfig:/config]
+    volumes:
+      - ./deploy/Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
     depends_on:
       backend: { condition: service_healthy }
 

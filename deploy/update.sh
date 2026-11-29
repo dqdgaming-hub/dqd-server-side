@@ -6,16 +6,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BACK="$ROOT/backend"
 [ "$(id -u)" -eq 0 ] && SUDO="" || SUDO="sudo"
 cd "$ROOT"
-for d in "$ROOT" "$BACK" "$ROOT/frontend"; do
+for d in "$ROOT" "$BACK"; do
   if [ -d "$d/.git" ]; then echo "▶ git pull in $d"; git -C "$d" pull --ff-only; fi
 done
 cd "$BACK"
 sed -i 's/\r$//' .env.production   # tolerate a file edited on Windows
-MODE=$(grep -E '^DEPLOY_MODE=' .env.production | cut -d= -f2-); MODE=${MODE:-full}
-FILES=(-f docker-compose.prod.yml)
-[ "$MODE" = "api" ] && FILES+=(-f docker-compose.api.yml)
-COMPOSE=($SUDO docker compose "${FILES[@]}" --env-file .env.production)
-echo "▶ Building and restarting ($MODE)"
+COMPOSE=($SUDO docker compose -f docker-compose.prod.yml --env-file .env.production)
+echo "▶ Building and restarting"
 "${COMPOSE[@]}" up -d --build --remove-orphans
 $SUDO docker image prune -f >/dev/null
 echo "▶ Waiting for the API"

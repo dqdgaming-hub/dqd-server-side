@@ -100,9 +100,9 @@ Requirements: Docker Desktop (recommended) — or Python 3.12+, Node 20+ and **P
 Redis is optional in development.
 
 ```bash
-# Docker (Postgres + Redis + API + worker + beat). Folders: <dir>/backend and <dir>/frontend side by side.
+# API in Docker (Postgres + Redis + API + worker + beat). The frontend is not in Docker.
 cd backend
-docker compose up --build            # API http://localhost:8000/api
+docker compose up -d --build         # API http://localhost:8000/api
 docker compose exec backend python manage.py createsuperuser
 
 # Website (second terminal)
@@ -178,7 +178,7 @@ backend/
   hub/management/commands/   trigger, season, firewall, seeds, backups
   hub/templates/emails/      branded HTML emails
   deploy/                    oracle-setup.sh, update.sh, backup-db.sh, Caddyfile.api
-  docker-compose.yml         development · docker-compose.prod.yml production · docker-compose.api.yml API-only
+  docker-compose.yml         development · docker-compose.prod.yml production (API + Caddy HTTPS)
 frontend/
   src/pages/                 public site, player dashboard, admin console
   src/live/                  3D scene, 2D plan, live data hook
