@@ -32,7 +32,7 @@ from hub.services.backup import BackupError, build_backup, restore_backup, save_
 from hub.services.booking import create_booking, free_screens, get_item
 from hub.services.files import save_upload
 from hub.services.logs import log
-from hub.services.phone import normalize_phone
+from hub.services.phone import booking_whatsapp_text, normalize_phone, whatsapp_to
 from hub.services.tickets import read_token
 from hub.views.common import normalized_data
 
@@ -518,13 +518,36 @@ def bookings(request):
                        created_by=request.user, notes=d.get("notes", ""), staff=True,
                        screen_id=request.data.get("screen_id") or None)
     points.attach_user(b)
+    if user and not user.phone and (request.data.get("whatsapp_phone") or "").strip():
+        _set_whatsapp_number(b, request.data["whatsapp_phone"])
     if request.data.get("auto_approve") in (True, "true"):
         b.status, b.approved_by, b.approved_at = m.Booking.Status.APPROVED, request.user, timezone.now()
         b.updated_by = request.user
         b.save(update_fields=["status", "approved_by", "approved_at", "updated_by"])
         notify.booking_approved(b)
     log(request, "booking_created_by_admin", "booking", b.code, customer=b.customer_name, total=str(b.total))
-    return Response(s.BookingSerializer(b).data, status=201)
+    b.refresh_from_db()
+    return Response({**s.BookingSerializer(b).data, **_whatsapp_payload(b)}, status=201)
+
+
+def _set_whatsapp_number(b, raw):
+    """Store a WhatsApp number for a booking whose customer has none on file.
+    Saved on the account when it's free; otherwise kept on the booking only."""
+    phone = normalize_phone(raw)
+    if not phone:
+        raise ValidationError({"whatsapp_phone": "That WhatsApp number doesn't look right."})
+    if b.user_id and not b.user.phone and not m.User.objects.filter(phone=phone).exclude(pk=b.user_id).exists():
+        b.user.phone = phone
+        b.user.save(update_fields=["phone"])
+    else:
+        b.guest_phone = phone
+        b.save(update_fields=["guest_phone"])
+    return phone
+
+
+def _whatsapp_payload(b):
+    phone = b.customer_phone
+    return {"whatsapp_url": whatsapp_to(phone, booking_whatsapp_text(b)) if phone else None, "whatsapp_phone": phone or None}
 
 
 @api_view(["GET", "PATCH", "DELETE"])
@@ -567,6 +590,15 @@ def booking_detail(request, code):
 @permission_classes([feature("bookings")])
 def booking_action(request, code, op):
     b = get_object_or_404(_bookings_qs(), code=code)
+    if op == "whatsapp":
+        # Build the confirmation message (+ ticket link) to send from the venue's WhatsApp.
+        if (request.data.get("whatsapp_phone") or "").strip():
+            _set_whatsapp_number(b, request.data["whatsapp_phone"])
+            b.refresh_from_db()
+        if not b.customer_phone:
+            raise ValidationError({"whatsapp_phone": "Add the customer's WhatsApp number first."})
+        log(request, "booking_whatsapp_sent", "booking", b.code, phone=b.customer_phone)
+        return Response(_whatsapp_payload(b))
     b.updated_by = request.user
     S = m.Booking.Status
     note = (request.data.get("note") or "").strip()

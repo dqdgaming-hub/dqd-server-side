@@ -33,6 +33,23 @@ def read_token(token):
     return data["b"]
 
 
+SHARE_SALT = "dqd-ticket-share-v1"
+SHARE_MAX_AGE = 60 * 60 * 24 * 90  # links in WhatsApp messages stay valid for 90 days
+
+
+def share_token(booking):
+    """Signed token for a no-login ticket download link (sent on WhatsApp)."""
+    return signing.dumps({"b": str(booking.id)}, salt=SHARE_SALT, compress=True)
+
+
+def read_share_token(token):
+    return signing.loads(token.strip(), salt=SHARE_SALT, max_age=SHARE_MAX_AGE)["b"]
+
+
+def share_url(booking):
+    return f"{settings.API_PUBLIC_URL}/api/tickets/share/{share_token(booking)}"
+
+
 def qr_png(data, fill="#0B1220", back="#FFFFFF"):
     qr = qrcode.QRCode(border=2, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
     qr.add_data(data)

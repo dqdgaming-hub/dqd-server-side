@@ -23,3 +23,48 @@ def whatsapp_link(text):
     from urllib.parse import quote
 
     return f"https://wa.me/{settings.WHATSAPP_NUMBER}?text={quote(text)}"
+
+
+def whatsapp_to(phone, text):
+    """wa.me link that opens a chat with `phone` (any format) pre-filled with `text`."""
+    from urllib.parse import quote
+
+    return f"https://wa.me/{normalize_phone(phone)}?text={quote(text)}"
+
+
+def booking_whatsapp_text(b):
+    """Confirmation message for a booking, sent from the venue to the customer."""
+    from django.utils import timezone
+
+    from hub.services.tickets import share_url
+
+    S = type(b).Status
+    start, end = timezone.localtime(b.start_at), timezone.localtime(b.end_at)
+    label = {"game": "Game", "event": "Event", "combo": "Combo pack", "space": "Private screening space"}.get(b.kind, "Booking")
+    ticket_ready = b.status in (S.APPROVED, S.CHECKED_IN, S.COMPLETED)
+    lines = [
+        f"Hi {b.customer_name}! 🎮",
+        f"Your booking at {settings.VENUE_NAME} is {'confirmed ✅' if ticket_ready else 'received — we will confirm it shortly'}.",
+        "",
+        f"*Booking ID:* {b.code}",
+        f"*{label}:* {b.item_title}",
+    ]
+    if b.screen_id:
+        lines.append(f"*Screen:* {b.screen.name}")
+    lines += [
+        f"*Date:* {start:%a, %d %b %Y}",
+        f"*Time:* {start:%I:%M %p} – {end:%I:%M %p} ({b.hours} hr{'s' if b.hours != 1 else ''})",
+        f"*Players:* {b.players}",
+        f"*Total:* ₹{b.total:,.2f} ({'paid' if b.payment_status == 'paid' else 'pay at the venue'})",
+    ]
+    if ticket_ready:
+        lines += ["", f"🎟️ *Your e-ticket:* {share_url(b)}"]
+        if b.customer_email:
+            lines.append(f"A copy was also emailed to {b.customer_email}.")
+        lines.append("Show the QR code on the ticket at the counter.")
+    else:
+        lines += ["", "Your e-ticket with the QR code will follow once the booking is approved."]
+    lines += ["", f"Questions? Call {settings.VENUE_PHONE}."]
+    if settings.VENUE_ADDRESS:
+        lines.append(f"📍 {settings.VENUE_ADDRESS}")
+    return "\n".join(lines)

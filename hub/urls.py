@@ -63,6 +63,7 @@ urlpatterns = [
     path("me/notifications", member.my_notifications),
     path("me/notifications/read", member.read_notifications),
     path("me/notifications/<uuid:pk>/attachment", member.notification_attachment),
+    path("tickets/share/<str:token>", member.ticket_share),
     path("tickets/<str:code>.pdf", member.ticket),
     path("tickets/<str:code>/qr", member.ticket_qr),
     # admin
