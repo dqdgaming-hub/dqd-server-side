@@ -174,6 +174,8 @@ if env_bool("USE_X_FORWARDED_PROTO", False):
 # Without a key, emails are printed to the console (development). SMTP still works via EMAIL_BACKEND=…smtp.EmailBackend
 # (Resend SMTP: host smtp.resend.com, port 587, user "resend", password = the API key).
 RESEND_API_KEY = env("RESEND_API_KEY", "")
+# Signing secret (whsec_…) of the Resend webhook pointing at /api/webhooks/resend — powers live updates on Admin → Mail.
+RESEND_WEBHOOK_SECRET = env("RESEND_WEBHOOK_SECRET", "")
 # Resend plan limits. Codes, passwords and booking tickets keep EMAIL_CRITICAL_RESERVE of each day for themselves.
 EMAIL_DAILY_LIMIT = env_int("EMAIL_DAILY_LIMIT", 100)
 EMAIL_MONTHLY_LIMIT = env_int("EMAIL_MONTHLY_LIMIT", 3000)

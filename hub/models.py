@@ -56,6 +56,7 @@ STAFF_PERMISSIONS = [
     ("settings", "Opening hours"),
     ("live", "Live café status (3D floor)"),
     ("notify", "Notifications & emails to players"),
+    ("mail", "Mailbox (read, reply & send email)"),
 ]
 PERMISSION_KEYS = [k for k, _ in STAFF_PERMISSIONS]
 

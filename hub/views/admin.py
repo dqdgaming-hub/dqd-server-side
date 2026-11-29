@@ -1538,6 +1538,18 @@ def broadcast_attachment(request, pk):
 
 
 @api_view(["POST"])
+@permission_classes([feature("notify")])
+def broadcast_retry(request, pk):
+    """Send a failed broadcast's emails again — only to recipients who didn't get one yet."""
+    from hub.services import broadcasts
+
+    b = get_object_or_404(m.Broadcast, uid=pk)
+    broadcasts.retry(b)
+    log(request, "broadcast emails retried", "system", b.subject)
+    return Response(broadcasts.row(b))
+
+
+@api_view(["POST"])
 @permission_classes([IsSuperAdmin])
 def season_greetings_now(request):
     """Super admin: send (or preview with dry_run) the festival greetings for a season right now."""

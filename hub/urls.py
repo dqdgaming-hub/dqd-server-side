@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from hub.views import admin, auth, health, member, public
+from hub.views import admin, auth, health, mailbox, member, public
 
 router = DefaultRouter(trailing_slash=False)
 router.register("games", admin.GameViewSet, basename="admin-games")
@@ -87,6 +87,7 @@ urlpatterns = [
     path("admin/broadcasts", admin.broadcasts_view),
     path("admin/broadcasts/preview", admin.broadcast_preview),
     path("admin/broadcasts/<uuid:pk>/attachment", admin.broadcast_attachment),
+    path("admin/broadcasts/<uuid:pk>/retry", admin.broadcast_retry),
     path("admin/season-greetings", admin.season_greetings_now),
     path("admin/logs", admin.logs),
     path("admin/finance-summary", admin.finance_summary),
@@ -103,5 +104,16 @@ urlpatterns = [
     path("admin/firewall/<uuid:pk>", admin.firewall_rule),
     path("admin/people/<uuid:pk>/profile", admin.person_detail),
     path("admin/live/<str:code>/<str:action>", admin.live_action),
+    # admin → mail (Resend Inboxes)
+    path("admin/mail/inboxes", mailbox.inboxes),
+    path("admin/mail/inboxes/<str:inbox_id>", mailbox.inbox_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/labels", mailbox.labels),
+    path("admin/mail/inboxes/<str:inbox_id>/labels/<str:label_id>", mailbox.label_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/threads", mailbox.threads),
+    path("admin/mail/inboxes/<str:inbox_id>/send", mailbox.compose),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>", mailbox.thread_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>/emails/<str:email_id>/reply", mailbox.reply),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>/emails/<str:email_id>/forward", mailbox.forward),
+    path("webhooks/resend", mailbox.resend_webhook),
     path("admin/", include(router.urls)),
 ]

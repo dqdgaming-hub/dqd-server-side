@@ -130,12 +130,15 @@ def send_emails(broadcast_uid):
     b = Broadcast.objects.select_related("attachment").get(uid=broadcast_uid)
     if b.status == "sent":
         return 0
+    if b.status == "failed":  # an admin pressed "Retry emails": only people who didn't get it yet are emailed
+        b.status = "sending"
+        b.save(update_fields=["status"])
     files = []
     if b.attachment_id:
         files = [(b.attachment.name, read_file(b.attachment), b.attachment.content_type or "application/octet-stream")]
     done = set(b.emailed_ids or [])
     pending = [u for u in with_email(User.objects.filter(pk__in=b.recipient_ids)) if str(u.pk) not in done]
-    sent = 0
+    sent = failed = 0
     paused = False
     for u in pending:
         if mail_quota.remaining("bulk") <= 0:  # today's allowance is used up — continue tomorrow
@@ -146,6 +149,8 @@ def send_emails(broadcast_uid):
         if emails.send(b.template or "broadcast", u.email, b.subject, ctx, attachments=files or None):
             sent += 1
             done.add(str(u.pk))
+        else:
+            failed += 1
     b.emailed_ids = sorted(done)
     b.emailed = len(done)
     if paused:
@@ -154,22 +159,40 @@ def send_emails(broadcast_uid):
         # resume_paused() (every 30 min) continues once the daily limit resets — no duplicates, thanks to emailed_ids
         logger.info("broadcast %s paused at the email limit (%s/%s) — resumes after %s", b.uid, b.emailed, b.recipients, mail_quota.resets_at())
     else:
-        b.status = "sent"
+        # Any email Resend refused leaves the broadcast "failed" so the admin sees it and can retry.
+        b.status = "failed" if failed else "sent"
         b.sent_at = timezone.now()
         b.save(update_fields=["emailed_ids", "emailed", "status", "sent_at"])
-        logger.info("broadcast %s emailed %s/%s", b.uid, b.emailed, b.recipients)
+        log = logger.warning if failed else logger.info
+        log("broadcast %s emailed %s/%s (%s failed)", b.uid, b.emailed, b.recipients, failed)
     return sent
+
+
+def retry(b):
+    """Queue the emails again for a failed broadcast (recipients already emailed are skipped)."""
+    from hub.tasks import broadcast_emails_task
+
+    if b.status != "failed":
+        raise ValidationError({"detail": "Only failed broadcasts can be retried."})
+    broadcast_emails_task.delay(str(b.uid))
 
 
 def row(b):
     return {
         "id": str(b.uid), "subject": b.subject, "message": b.message, "channels": b.channels, "audience": b.audience,
         "recipients": b.recipients, "emailed": b.emailed, "status": b.status, "source": b.source,
+        "with_email": len(b.recipient_ids or []) and with_email(_users(b)).count() if "email" in (b.channels or []) else None,
         "read": b.items.exclude(read_at=None).count() if "in_app" in (b.channels or []) else None,
         "attachment": {"name": b.attachment.name, "size": b.attachment.size} if b.attachment_id else None,
         "created_by": b.created_by.full_name if b.created_by else ("Festival greetings" if b.source == "season" else None),
         "created_at": b.created_at, "sent_at": b.sent_at,
     }
+
+
+def _users(b):
+    from hub.models import User
+
+    return User.objects.filter(pk__in=b.recipient_ids or [])
 
 
 def site_link(path=""):
