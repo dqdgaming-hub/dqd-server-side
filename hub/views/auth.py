@@ -247,6 +247,7 @@ def signup_start(request):
     payload = {"first_name": first[:100], "last_name": last[:100], "email": email, "phone": phone,
                "password": make_password(password), "gender": d["gender"], "dob": dob}
     otp, sent, code = _issue_otp(OTP.Purpose.SIGNUP, email, payload, first)
+    log(request, "signup_code_sent", "auth", _mask(email), email_sent=sent)
     resp = {"otp_id": otp.id, "sent_to": _mask(email), "email_sent": sent}
     if settings.DEBUG and not sent:
         resp["dev_code"] = code
@@ -278,6 +279,7 @@ def otp_resend(request):
     if old.created_at > timezone.now() - timedelta(seconds=K.OTP_RESEND_COOLDOWN_SECONDS):
         raise ValidationError({"code": f"Please wait {K.OTP_RESEND_COOLDOWN_SECONDS} seconds before asking for another code."})
     otp, sent, code = _issue_otp(old.purpose, old.target, old.payload, old.payload.get("first_name", ""))
+    log(request, "code_resent", "auth", _mask(old.target), purpose=old.purpose, email_sent=sent)
     resp = {"otp_id": otp.id, "sent_to": _mask(old.target), "email_sent": sent}
     if settings.DEBUG and not sent:
         resp["dev_code"] = code

@@ -88,6 +88,7 @@ def ticket(request, code):
         raise ValidationError({"detail": "Not your booking."})
     if b.status not in (Booking.Status.APPROVED, Booking.Status.CHECKED_IN, Booking.Status.COMPLETED):
         raise ValidationError({"detail": "Your ticket is ready once the booking is approved."})
+    log(request, "ticket_downloaded", "booking", b.code)
     resp = HttpResponse(ticket_pdf(b), content_type="application/pdf")
     resp["Content-Disposition"] = f'attachment; filename="DQD-ticket-{b.code}.pdf"'
     return resp
@@ -103,6 +104,7 @@ def ticket_share(request, token):
         raise Http404("This ticket link is invalid or has expired.")
     if b.status not in (Booking.Status.APPROVED, Booking.Status.CHECKED_IN, Booking.Status.COMPLETED):
         raise Http404("This ticket is no longer active.")
+    log(request, "ticket_link_opened", "booking", b.code)
     resp = HttpResponse(ticket_pdf(b), content_type="application/pdf")
     resp["Content-Disposition"] = f'inline; filename="DQD-ticket-{b.code}.pdf"'
     resp["Cache-Control"] = "private, no-store"

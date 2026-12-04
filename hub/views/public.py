@@ -224,7 +224,25 @@ def stats(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def track_visit(request):
-    _touch_visitor(request, request.data.get("visitor_id"), request.data)
+    v = _touch_visitor(request, request.data.get("visitor_id"), request.data)
+    path = str(request.data.get("last_path") or "")[:200]
+    meta = {"visitor_id": v.visitor_id} if v else {}
+    if request.data.get("referrer"):
+        meta["referrer"] = str(request.data["referrer"])[:200]
+    if v and v.page_views <= 1:
+        meta["first_visit"] = True
+    log(request, "page_view", "visit", path or "/", **meta)
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def track_error(request):
+    """A crash or failed script in a visitor's / player's browser (rate limited, nothing personal stored)."""
+    d = request.data
+    log(request, "browser_error", "error", str(d.get("path") or "")[:200], level="error",
+        message=str(d.get("message") or "")[:300], source=str(d.get("source") or "")[:200],
+        line=str(d.get("line") or "")[:10], kind=str(d.get("kind") or "error")[:20])
     return Response({"ok": True})
 
 
@@ -344,13 +362,16 @@ def sitemap(request):
             ("/live", "always", "0.8"), ("/reviews", "weekly", "0.6"), ("/happy-hours", "weekly", "0.7"), ("/about", "monthly", "0.6"),
             ("/contact", "monthly", "0.6"), ("/faq", "monthly", "0.5"), ("/rules", "yearly", "0.4"),
             ("/terms", "yearly", "0.3"), ("/privacy", "yearly", "0.3"), ("/cancellation-policy", "yearly", "0.3"),
-            ("/arcade", "monthly", "0.4"), ("/menu", "weekly", "0.7"), ("/signup", "yearly", "0.5")]
+            ("/arcade", "monthly", "0.4"), ("/menu", "weekly", "0.7"), ("/signup", "yearly", "0.5"),
+            ("/spaces", "weekly", "0.7"), ("/feedback", "monthly", "0.4")]
     for g in m.Game.objects.filter(status="active").only("uid", "updated_at"):
         urls.append((f"/games/{g.uid}", "weekly", "0.8"))
     for e in m.Event.objects.filter(status="active", date__gte=timezone.localdate()).only("uid"):
         urls.append((f"/events/{e.uid}", "daily", "0.9"))
     for c in m.ComboPack.objects.filter(status="active").only("uid"):
         urls.append((f"/combos/{c.uid}", "weekly", "0.7"))
+    for sp in _spaces():
+        urls.append((f"/spaces/{sp.uid}", "weekly", "0.6"))
     body = "".join(f"<url><loc>{base}{u}</loc><changefreq>{f}</changefreq><priority>{p}</priority></url>" for u, f, p in urls)
     xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'
     return HttpResponse(xml, content_type="application/xml")

@@ -100,12 +100,14 @@ def _cleanup():
     """Weekly housekeeping: expired OTPs and old anonymous visitor rows."""
     from datetime import timedelta
 
-    from hub.models import OTP, Visitor
+    from hub.models import OTP, ActivityLog, Visitor
 
     now = timezone.now()
     otps = OTP.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
     visitors = Visitor.objects.filter(user=None, updated_at__lt=now - timedelta(days=365)).delete()[0]
-    return {"otps": otps, "visitors": visitors}
+    # Page views are high-volume; keep 90 days of them. Every other activity log is kept.
+    page_views = ActivityLog.objects.filter(action="page_view", created_at__lt=now - timedelta(days=90)).delete()[0]
+    return {"otps": otps, "visitors": visitors, "page_views": page_views}
 
 
 

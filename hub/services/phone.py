@@ -68,3 +68,28 @@ def booking_whatsapp_text(b):
     if settings.VENUE_ADDRESS:
         lines.append(f"📍 {settings.VENUE_ADDRESS}")
     return "\n".join(lines)
+
+
+def loyalty_whatsapp_text(user, points, reason="", balance=None):
+    """Message telling a player their loyalty points changed (sent from the venue's WhatsApp)."""
+    from hub.models import SiteSetting
+
+    balance = user.loyalty_points if balance is None else balance
+    name = user.first_name or user.full_name or "there"
+    if points > 0:
+        lines = [f"Hi {name}! 🎁", f"*{points} loyalty points* have been added to your {settings.VENUE_NAME} account."]
+    else:
+        lines = [f"Hi {name}!", f"*{abs(points)} loyalty points* were used from your {settings.VENUE_NAME} account."]
+    if reason:
+        lines.append(f"*Reason:* {reason}")
+    lines += ["", f"*Your balance:* {balance} points"]
+    st = SiteSetting.get()
+    if st.loyalty_claim_min and balance >= st.loyalty_claim_min:
+        lines.append("You can use them on your next booking. 🎮")
+    elif st.loyalty_claim_min:
+        lines.append(f"Collect {st.loyalty_claim_min - balance} more to use them on a booking.")
+    site = getattr(settings, "FRONTEND_URL", "")
+    if site:
+        lines += ["", f"See your points: {site}/dashboard/loyalty"]
+    lines += ["", f"Questions? Call {settings.VENUE_PHONE}."]
+    return "\n".join(lines)

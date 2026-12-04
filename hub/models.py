@@ -35,30 +35,39 @@ class StoredFile(TimeStamped):
 
 
 # ─────────────────────────── Users & roles ───────────────────────────
+# One entry per admin sidebar section, in sidebar order, using the exact sidebar name (frontend: ADMIN_NAV in App.jsx).
+# (key, sidebar label, sidebar group, what it allows). Keys are stored on staff accounts, so never rename a key.
 STAFF_PERMISSIONS = [
-    ("dashboard", "Dashboard & analytics"),
-    ("bookings", "Bookings (view, approve, create)"),
-    ("scanner", "Ticket scanner / check-in"),
-    ("games", "Games & hourly rates"),
-    ("screens", "Screens & seating"),
-    ("events", "Events"),
-    ("combos", "Combo packs"),
-    ("happy_hours", "Happy hours"),
-    ("users", "Customers"),
-    ("loyalty", "Loyalty points"),
-    ("finance", "Revenue & expenses"),
-    ("menu", "Food & drinks menu"),
-    ("leads", "Guest leads & visitors"),
-    ("logs", "Activity logs"),
-    ("vitals", "System vitals"),
-    ("backups", "Backups (download)"),
-    ("feedback", "Feedback & reviews"),
-    ("settings", "Opening hours"),
-    ("live", "Live café status (3D floor)"),
-    ("notify", "Notifications & emails to players"),
-    ("mail", "Mailbox (read, reply & send email)"),
+    ("dashboard", "Dashboard", "Overview", "Business overview, charts and who is online"),
+    ("bookings", "Bookings", "Overview", "View, approve, create and edit bookings"),
+    ("scanner", "Ticket scanner", "Overview", "Scan e-tickets and check players in"),
+    ("live", "Live café", "Overview", "Update station status on the live floor"),
+    ("leads", "WhatsApp bookings", "Overview", "Confirm or reject bookings that came in on WhatsApp"),
+    ("games", "Games", "Catalogue", "Add and edit games and hourly rates"),
+    ("screens", "Screens & spaces", "Catalogue", "Add and edit screens, seating and private spaces"),
+    ("events", "Events", "Catalogue", "Add and edit events"),
+    ("combos", "Combo packs", "Catalogue", "Add and edit combo packs"),
+    ("happy_hours", "Happy hours", "Catalogue", "Add and edit happy-hour discounts"),
+    ("menu", "Food & drinks", "Catalogue", "Add and edit the food and drinks menu"),
+    ("users", "Customers", "People", "View, add, suspend and reset customer accounts"),
+    ("loyalty", "Loyalty points", "People", "Add or redeem points and send points messages"),
+    ("birthdays", "Birthdays", "People", "Birthday list, wishes and the birthday treat"),
+    ("visitors", "Website visitors", "People", "Website visitors, devices and who is online"),
+    ("mail", "Mail", "Messages", "Read, reply to and send email from the shared inbox"),
+    ("notify", "Notifications & emails", "Messages", "Send notifications and bulk emails to players"),
+    ("feedback", "Feedback & reviews", "Messages", "Read and manage feedback"),
+    ("finance", "Revenue & expenses", "Business", "Revenue reports and expense entries"),
+    ("logs", "Activity logs", "System", "See everything signed-in users and visitors did"),
+    ("vitals", "Vitals", "System", "Server health and performance"),
+    ("backups", "Backups", "System", "Create and download backups"),
+    ("settings", "Hours, season & settings", "System", "Opening hours, season theme and site settings"),
 ]
-PERMISSION_KEYS = [k for k, _ in STAFF_PERMISSIONS]
+PERMISSION_KEYS = [p[0] for p in STAFF_PERMISSIONS]
+# Sidebar sections that are never given to staff (shown locked in the staff form so the list matches the sidebar).
+SUPER_ADMIN_SECTIONS = [
+    ("staff", "Staff & permissions", "People", "Only the super admin can manage staff"),
+    ("firewall", "Firewall", "System", "Only the super admin can change the firewall"),
+]
 
 # Funny cartoon avatars shipped with the web app (/avatars/fun-01.svg … fun-20.svg).
 AVATAR_PRESETS = [f"fun-{i:02d}" for i in range(1, 21)]

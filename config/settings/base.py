@@ -62,9 +62,14 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "hub.middleware.RequestTimingMiddleware",
     "hub.services.mail_quota.EmailQuotaHeaderMiddleware",
+    "hub.middleware.ActivityLogMiddleware",  # logs failed requests and un-logged changes for users and visitors
 ]
 # Let the website read these response headers (needed when the site and the API are on different domains).
 CORS_EXPOSE_HEADERS = ["X-Email-Quota", "Content-Disposition"]
+# The website sends its anonymous visitor id so activity logs can link a visitor's actions together.
+from corsheaders.defaults import default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = [*default_headers, "x-visitor-id"]
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"

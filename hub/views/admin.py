@@ -32,7 +32,7 @@ from hub.services.backup import BackupError, build_backup, restore_backup, save_
 from hub.services.booking import create_booking, free_screens, get_item
 from hub.services.files import save_upload
 from hub.services.logs import log
-from hub.services.phone import booking_whatsapp_text, normalize_phone, whatsapp_to
+from hub.services.phone import booking_whatsapp_text, loyalty_whatsapp_text, normalize_phone, whatsapp_to
 from hub.services.tickets import read_token
 from hub.views.common import normalized_data
 
@@ -458,7 +458,12 @@ class StaffViewSet(viewsets.ModelViewSet):
 @api_view(["GET"])
 @permission_classes([IsStaff])
 def permission_catalog(request):
-    return Response([{"key": k, "label": label} for k, label in m.STAFF_PERMISSIONS])
+    """Every admin sidebar section, in sidebar order and with its sidebar name, for the staff permission picker."""
+    rows = [{"key": k, "label": label, "group": group, "hint": hint, "locked": False} for k, label, group, hint in m.STAFF_PERMISSIONS]
+    rows += [{"key": k, "label": label, "group": group, "hint": hint, "locked": True} for k, label, group, hint in m.SUPER_ADMIN_SECTIONS]
+    order = ["Overview", "Catalogue", "People", "Messages", "Business", "System"]
+    rows.sort(key=lambda r: order.index(r["group"]) if r["group"] in order else len(order))  # stable: keeps sidebar order
+    return Response(rows)
 
 
 @api_view(["GET"])
@@ -681,6 +686,25 @@ def scan(request):
 
 
 # ───────────────────────── loyalty ─────────────────────────
+def _player_whatsapp(user, raw):
+    """WhatsApp number for a points message: the player's mobile, or a number staff typed (saved when free)."""
+    if (raw or "").strip():
+        phone = normalize_phone(raw)
+        if not phone:
+            raise ValidationError({"whatsapp_phone": "That WhatsApp number doesn't look right."})
+        if not user.phone and not m.User.objects.filter(phone=phone).exclude(pk=user.pk).exists():
+            user.phone = phone
+            user.save(update_fields=["phone"])
+        return phone
+    return user.phone or ""
+
+
+def _loyalty_whatsapp_payload(user, points, reason, phone):
+    if not phone:
+        return {"whatsapp_url": None, "whatsapp_phone": None}
+    return {"whatsapp_url": whatsapp_to(phone, loyalty_whatsapp_text(user, points, reason)), "whatsapp_phone": phone}
+
+
 @api_view(["GET", "POST"])
 @permission_classes([feature("loyalty")])
 def loyalty(request):
@@ -702,12 +726,32 @@ def loyalty(request):
     if user.loyalty_points + points < 0:
         raise ValidationError({"points": f"{user.full_name} only has {user.loyalty_points} points."})
     reason = (request.data.get("reason") or "").strip() or ("Bonus points" if points > 0 else "Points redeemed")
+    want_whatsapp = bool(request.data.get("whatsapp"))
+    phone = _player_whatsapp(user, request.data.get("whatsapp_phone")) if want_whatsapp else ""
+    if want_whatsapp and not phone:
+        raise ValidationError({"whatsapp_phone": "Add the player's WhatsApp number, or turn off \"Send on WhatsApp\"."})
     with transaction.atomic():
         t = m.LoyaltyTransaction.objects.create(user=user, points=points, reason=reason[:200], created_by=request.user)
         user.loyalty_points += points
         user.save(update_fields=["loyalty_points"])
-    log(request, "loyalty_adjusted", "loyalty", user, points=points, reason=reason)
-    return Response(s.LoyaltySerializer(t).data, status=201)
+    log(request, "loyalty_adjusted", "loyalty", user, points=points, reason=reason, balance=user.loyalty_points)
+    out = {**s.LoyaltySerializer(t).data, "balance": user.loyalty_points}
+    if want_whatsapp:
+        out.update(_loyalty_whatsapp_payload(user, points, reason, phone))
+        log(request, "loyalty_whatsapp_sent", "loyalty", user, points=points, phone=phone)
+    return Response(out, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([feature("loyalty")])
+def loyalty_whatsapp(request, pk):
+    """WhatsApp link telling the player about one points entry (manual, birthday gift or booking reward)."""
+    t = get_object_or_404(m.LoyaltyTransaction.objects.select_related("user"), uid=pk)
+    phone = _player_whatsapp(t.user, request.data.get("whatsapp_phone"))
+    if not phone:
+        raise ValidationError({"whatsapp_phone": "Add the player's WhatsApp number first."})
+    log(request, "loyalty_whatsapp_sent", "loyalty", t.user, points=t.points, phone=phone, entry=str(t.uid))
+    return Response(_loyalty_whatsapp_payload(t.user, t.points, t.reason, phone))
 
 
 # ───────────────────────── leads, visitors, logs ─────────────────────────
@@ -734,7 +778,7 @@ def lead_contacted(request, pk):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users") | feature("leads")])
+@permission_classes([feature("visitors") | feature("leads")])
 def visitors(request):
     """Website visitors (newest first) with search, plus totals, a 14-day chart and the public counters."""
     from django.db.models import Prefetch
@@ -767,12 +811,30 @@ def visitors(request):
 @api_view(["GET"])
 @permission_classes([feature("logs")])
 def logs(request):
+    """Everything that happened: signed-in players and staff, visitors without an account, and the system."""
     qs = m.ActivityLog.objects.all()
     p = request.query_params
     if p.get("category"):
         qs = qs.filter(category=p["category"])
     if p.get("level"):
         qs = qs.filter(level=p["level"])
+    who = p.get("who")
+    if who == "staff":
+        qs = qs.filter(actor__role__in=["admin", "super_admin"])
+    elif who == "players":
+        qs = qs.filter(actor__role="user")
+    elif who == "visitors":
+        qs = qs.filter(actor=None).exclude(actor_label="System")
+    elif who == "system":
+        qs = qs.filter(actor=None, actor_label="System")
+    if p.get("actor"):
+        qs = qs.filter(actor_id=p["actor"])
+    if p.get("visitor"):
+        qs = qs.filter(meta__visitor_id=p["visitor"])
+    if p.get("from"):
+        qs = qs.filter(created_at__date__gte=parse_date(p["from"], "from"))
+    if p.get("to"):
+        qs = qs.filter(created_at__date__lte=parse_date(p["to"], "to"))
     if p.get("q"):
         q = p["q"]
         qs = qs.filter(Q(action__icontains=q) | Q(target__icontains=q) | Q(actor_label__icontains=q) | Q(ip__icontains=q))
@@ -1222,7 +1284,7 @@ def _birthday_row(u, today, st):
 
 
 @api_view(["GET", "PATCH"])
-@permission_classes([feature("users")])
+@permission_classes([feature("birthdays")])
 def birthdays(request):
     """Birthday tracker: today, the next 60 days, the last week, plus the player birthday-treat settings."""
     st = m.SiteSetting.get()
@@ -1363,7 +1425,7 @@ def person_profile(u):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users")])
+@permission_classes([feature("users") | feature("visitors")])
 def online_now(request):
     """Who is signed in right now (active in the last few minutes), with device, IP and sign-in time."""
     from hub.services import sessions
@@ -1388,12 +1450,13 @@ def online_now(request):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users")])
+@permission_classes([feature("users") | feature("visitors") | feature("birthdays")])
 def person_detail(request, pk):
     """Profile for anyone (opened from the online list). Staff profiles are super-admin only."""
     u = get_object_or_404(m.User, pk=pk)
     if u.role != "user" and not request.user.is_super_admin and u.pk != request.user.pk:
         raise ValidationError({"detail": "Only the super admin can view staff profiles."})
+    log(request, "person_viewed", "users", u, role=u.role)
     return Response(person_profile(u))
 
 

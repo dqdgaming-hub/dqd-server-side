@@ -930,3 +930,89 @@ class GroupSizeTests(Base):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["players"], 10)
         self.assertEqual(self.post("/api/admin/live/PS5-02/update", {"players": 11}, **sa).status_code, 400)
+
+
+class LoyaltyWhatsAppTests(Base):
+    def test_points_with_optional_whatsapp_and_resend_from_history(self):
+        sa = self.login("boss@dqd.test")
+        # Without the WhatsApp option nothing changes: no link.
+        r = self.post("/api/admin/loyalty", {"user_id": str(self.player.id), "points": 100, "reason": "Welcome bonus"}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertNotIn("whatsapp_url", r.json())
+        self.assertEqual(r.json()["balance"], 100)
+        # With it: a wa.me link to the player's mobile with the points, reason and balance.
+        r = self.post("/api/admin/loyalty", {"user_id": str(self.player.id), "points": 50, "reason": "Birthday gift", "whatsapp": True}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        url = r.json()["whatsapp_url"]
+        self.assertTrue(url.startswith("https://wa.me/919000000001?text="))
+        self.assertIn("50%20loyalty%20points", url)
+        self.assertIn("150%20points", url)
+        # Any history row can be sent later.
+        r = self.post(f"/api/admin/loyalty/{r.json()['id']}/whatsapp", {}, **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["whatsapp_url"].startswith("https://wa.me/919000000001"))
+
+    def test_player_without_mobile_needs_a_number(self):
+        self.player.phone = None
+        self.player.save()
+        sa = self.login("boss@dqd.test")
+        r = self.post("/api/admin/loyalty", {"user_id": str(self.player.id), "points": 10, "whatsapp": True}, **sa)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.player.loyalty.count(), 0)  # nothing saved when the message can't be sent
+        r = self.post("/api/admin/loyalty", {"user_id": str(self.player.id), "points": 10, "whatsapp": True, "whatsapp_phone": "98765 43210"}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.phone, "919876543210")
+
+
+class SidebarPermissionTests(Base):
+    def test_catalog_matches_sidebar_and_sections_are_separate(self):
+        sa = self.login("boss@dqd.test")
+        rows = self.client.get("/api/admin/permissions", **sa).json()
+        labels = [r["label"] for r in rows]
+        for name in ("Dashboard", "WhatsApp bookings", "Screens & spaces", "Food & drinks", "Birthdays", "Website visitors",
+                     "Staff & permissions", "Firewall", "Hours, season & settings"):
+            self.assertIn(name, labels)
+        locked = {r["key"] for r in rows if r["locked"]}
+        self.assertEqual(locked, {"staff", "firewall"})
+        # A locked section can't be given to staff.
+        r = self.post("/api/admin/staff", {"email": "x@dqd.test", "first_name": "X", "permissions": ["firewall"]}, **sa)
+        self.assertEqual(r.status_code, 400)
+        # Birthdays alone opens Birthdays, not Customers or Website visitors.
+        u = User.objects.create_user(email="bday@dqd.test", password=self.password, first_name="B", role="admin", permissions=["birthdays"])
+        u.is_verified = True
+        u.save()
+        auth = self.login("bday@dqd.test")
+        self.assertEqual(self.client.get("/api/admin/birthdays", **auth).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/customers", **auth).status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/visitors", **auth).status_code, 403)
+
+
+class ActivityLogCoverageTests(Base):
+    def test_visitors_and_signed_in_users_are_logged(self):
+        from hub.models import ActivityLog
+
+        # Visitor (no account): page view, a failed form and a browser error, all linked by visitor id.
+        hdr = {"HTTP_X_VISITOR_ID": "v-anon"}
+        self.post("/api/track/visit", {"visitor_id": "v-anon", "last_path": "/games"}, **hdr)
+        self.post("/api/auth/signup", {"email": "bad"}, **hdr)
+        self.post("/api/track/error", {"message": "boom", "path": "/games"}, **hdr)
+        rows = ActivityLog.objects.filter(meta__visitor_id="v-anon")
+        self.assertEqual({r.action for r in rows}, {"page_view", "validation_failed", "browser_error"})
+        self.assertTrue(all(r.actor is None and r.actor_label == "Visitor" for r in rows))
+        failed = rows.get(action="validation_failed")
+        self.assertIn("email", failed.meta["fields"])
+        self.assertNotIn("bad", str(failed.meta))  # field names only, never what was typed
+        # Signed-in player: a change with no specific log gets a generic entry; denied admin access is logged.
+        auth = self.login("player@dqd.test")
+        self.post("/api/me/notifications/read", {}, **auth)
+        self.client.get("/api/admin/bookings", **auth)
+        mine = ActivityLog.objects.filter(actor=self.player)
+        self.assertTrue(mine.filter(action="submitted", target="/api/me/notifications/read").exists())
+        self.assertTrue(mine.filter(action="access_denied", level="warning").exists())
+        # Admin filters by who did it.
+        sa = self.login("boss@dqd.test")
+        vis = self.client.get("/api/admin/logs?who=visitors&limit=100", **sa).json()["results"]
+        self.assertTrue(vis and all(r["actor"] is None for r in vis))
+        players = self.client.get("/api/admin/logs?who=players&limit=100", **sa).json()["results"]
+        self.assertTrue(players and all(r["actor"] == str(self.player.id) for r in players))
