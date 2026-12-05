@@ -80,6 +80,53 @@ class HealthTests(Base):
             self.assertNotIn(secret.lower(), body.lower())
 
 
+class TruncateDataTests(Base):
+    def test_truncate_levels_and_safety(self):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+
+        from hub.models import ActivityLog, LiveStation
+
+        st = SiteSetting.get()
+        st.open_hour = 9
+        st.save()
+        auth = self.login("player@dqd.test")
+        self.assertEqual(self.book(auth).status_code, 201)
+        staff = User.objects.create_user(email="staff@dqd.test", password=self.password, role="admin", is_verified=True)
+        with self.assertRaises(CommandError):  # DEBUG is off in tests = looks like production
+            call_command("truncate_data", yes=True, stdout=StringIO())
+        call_command("truncate_data", dry_run=True, stdout=StringIO())
+        self.assertEqual(Booking.objects.count(), 1)  # dry run deletes nothing
+
+        call_command("truncate_data", yes=True, production=True, stdout=StringIO())
+        self.assertEqual(Booking.objects.count(), 0)
+        self.assertFalse(User.objects.filter(role="user").exists())
+        self.assertTrue(User.objects.filter(pk=staff.pk).exists())  # staff + catalogue kept by default
+        self.assertTrue(Game.objects.filter(pk=self.game.pk).exists())
+        self.assertTrue(LiveStation.objects.exists())  # floor layout kept
+        self.assertEqual(ActivityLog.objects.get().action, "data_truncated")
+
+        call_command("truncate_data", all=True, yes=True, production=True, stdout=StringIO())
+        self.assertFalse(Game.objects.exists())
+        self.assertFalse(User.objects.filter(pk=staff.pk).exists())
+        self.assertTrue(User.objects.filter(pk=self.boss.pk).exists())  # super admin always kept
+        self.assertEqual(SiteSetting.get().open_hour, 9)  # settings untouched
+
+
+class FinanceCategoryTests(Base):
+    def test_typed_categories_are_tidied_and_listed(self):
+        auth = self.login("boss@dqd.test")
+        r = self.post("/api/admin/finance", {"date": self.day, "kind": "expense", "category": "  water   bill ", "title": "Water", "amount": "300"}, **auth)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["category"], "Water bill")
+        again = self.post("/api/admin/finance", {"date": self.day, "kind": "expense", "category": "WATER BILL", "title": "Water 2", "amount": "200"}, **auth)
+        self.assertEqual(again.json()["category"], "Water bill")  # same category, existing spelling
+        cats = self.client.get("/api/admin/finance/categories", **auth).json()
+        self.assertEqual(cats["expense"], ["Water bill"])
+        self.assertEqual(cats["income"], [])
+
+
 class AuthTests(Base):
     def test_signup_with_otp(self):
         r = self.post("/api/auth/signup", {"first_name": "New", "last_name": "P", "email": "new@dqd.test", "phone": "9123456789",
@@ -89,6 +136,25 @@ class AuthTests(Base):
         r = self.post("/api/auth/signup/verify", {"otp_id": r.json()["otp_id"], "code": code})
         self.assertEqual(r.status_code, 200)
         self.assertTrue(User.objects.filter(email="new@dqd.test", phone="919123456789").exists())
+
+    def test_change_email_with_code_to_new_address(self):
+        auth = self.login("boss@dqd.test")
+        bad = self.post("/api/auth/me/email", {"email": "player@dqd.test", "current_password": self.password}, **auth)
+        self.assertEqual(bad.json()["errors"]["email"], "Another account already uses this email.")
+        wrong = self.post("/api/auth/me/email", {"email": "owner@dqd.test", "current_password": "nope"}, **auth)
+        self.assertIn("current_password", wrong.json()["errors"])
+        mail.outbox.clear()
+        r = self.post("/api/auth/me/email", {"email": "Owner@DQD.test", "current_password": self.password}, **auth)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(mail.outbox[-1].to, ["owner@dqd.test"])  # the code goes to the NEW address
+        code = mail.outbox[-1].subject[:6]
+        self.assertEqual(User.objects.get(pk=self.boss.pk).email, "boss@dqd.test")  # nothing changes before the code
+        mail.outbox.clear()
+        ok = self.post("/api/auth/me/email/verify", {"otp_id": r.json()["otp_id"], "code": code}, **auth)
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(ok.json()["email"], "owner@dqd.test")
+        self.assertEqual(mail.outbox[-1].to, ["boss@dqd.test"])  # heads-up to the old address
+        self.assertEqual(mail.outbox[-1].subject, "Your DQD Gaming email was changed")
 
     def test_three_wrong_otps_time_out(self):
         otp = OTP.objects.create(purpose="signup", target="x@dqd.test", code_hash="nope", expires_at=timezone.now() + timedelta(minutes=10))
@@ -222,9 +288,13 @@ class SeasonTests(Base):
         st = SiteSetting.get()
         self.assertEqual(seasons.current(st, date(2026, 12, 15))["key"], "christmas")
         self.assertEqual(seasons.current(st, date(2026, 12, 25))["key"], "christmas")
-        self.assertIsNone(seasons.current(st, date(2026, 12, 26)))  # New Year effects start only on the eve
+        self.assertEqual(seasons.current(st, date(2026, 12, 29))["key"], "christmas")  # 4 more days after the 25th
+        self.assertIsNone(seasons.current(st, date(2026, 12, 30)))  # New Year effects start only on the eve
         self.assertEqual(seasons.current(st, date(2026, 12, 31))["key"], "new_year")
-        self.assertIsNone(seasons.current(st, date(2026, 12, 14)))
+        self.assertIsNone(seasons.current(st, date(2026, 12, 14)))  # Christmas starts 10 days before
+        self.assertIsNone(seasons.current(st, date(2027, 1, 20)))  # other festivals: 5 days before (Republic Day from 21 Jan)
+        self.assertEqual(seasons.current(st, date(2027, 1, 21))["key"], "republic_day")
+        self.assertIsNone(seasons.current(st, date(2027, 1, 27)))  # and they end on the day
         st.season_mode, st.manual_season = "manual", "onam"
         self.assertEqual(seasons.current(st)["key"], "onam")
         st.season_mode = "off"
@@ -329,6 +399,23 @@ class BirthdayAndClosedTests(Base):
         self.assertEqual(data["site"]["count"], 1)
         self.assertIsNone(data["google"])  # no Places API key in tests
 
+    def test_stray_date_overrides_are_ignored_and_refused(self):
+        from hub.services import seasons
+
+        st = SiteSetting.get()
+        st.season_dates = {"ramadan": "2027-11-28", "republic_day": "2027-11-28", "onam": "2027-09-13"}  # months off / fixed / fine
+        st.save()
+        self.assertEqual(seasons.season_date_source("ramadan", 2027, st), (date(2027, 2, 8), "table"))  # stray value ignored
+        self.assertEqual(seasons.valid_overrides(st, date(2027, 1, 1)), {"onam": "2027-09-13"})
+        auth = self.login("boss@dqd.test")
+        r = self.client.patch("/api/admin/site-settings", {"season_dates": {"diwali": "2027-06-01"}}, content_type="application/json", **auth)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("up to 20 days", r.json()["errors"]["season_dates"])
+        ok = self.client.patch("/api/admin/site-settings", {"season_dates": {"ramadan": "2027-11-28", "diwali": "2027-10-30"}},
+                               content_type="application/json", **auth)
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(SiteSetting.get().season_dates, {"diwali": "2027-10-30"})  # old stray value dropped on save
+
     def test_staff_birthday_mail_attaches_their_photo(self):
         from hub.services.birthdays import run_birthday_wishes
         from hub.services.files import save_upload
@@ -342,8 +429,72 @@ class BirthdayAndClosedTests(Base):
         self.assertEqual(run_birthday_wishes(), 1)
         msg = mail.outbox[-1]
         self.assertIn("boss@dqd.test", msg.to)
-        self.assertTrue(any("birthday" in (a[0] or "") for a in msg.attachments))
+        self.assertEqual(msg.subject, "Happy Birthday, Boss")
         self.assertIn("cid:bdayphoto", msg.alternatives[0][0])
+        self.assertIn("Dear Boss,", msg.body)
+        self.assertEqual(msg.attachments[0][0], "boss-birthday.jpg")  # and attached (as JPEG), so they can save it
+        self.assertEqual(msg.attachments[0][2], "image/jpeg")
+
+    def test_birthday_letter_without_name_or_photo(self):
+        from hub.services.birthdays import run_birthday_wishes
+
+        self.boss.first_name = self.boss.last_name = ""
+        self.boss.dob = timezone.localdate().replace(year=1991)
+        self.boss.save()
+        mail.outbox.clear()
+        self.assertEqual(run_birthday_wishes(), 1)
+        msg = mail.outbox[-1]
+        self.assertEqual(msg.subject, "Happy Birthday")
+        self.assertEqual(msg.attachments, [])
+        self.assertNotIn("cid:bdayphoto", msg.alternatives[0][0])
+        self.assertIn("Hello,", msg.body)
+
+    def test_birthday_card_is_signed_by_the_team_and_retried_if_not_sent(self):
+        from unittest import mock
+
+        from hub.models import BirthdayWish
+        from hub.services import emails
+        from hub.services.birthdays import run_birthday_wishes
+
+        User.objects.create_user(email="meera@dqd.test", password=self.password, role="admin", first_name="Meera", is_verified=True)
+        self.boss.dob = timezone.localdate().replace(year=1991)
+        self.boss.save()
+        with mock.patch.object(emails, "send", return_value=False):  # email limit reached
+            self.assertEqual(run_birthday_wishes(), 0)
+        self.assertFalse(BirthdayWish.objects.filter(user=self.boss).exists())  # free for the catch-up run
+        mail.outbox.clear()
+        self.assertEqual(run_birthday_wishes(), 1)
+        self.assertEqual(run_birthday_wishes(), 0)  # never twice
+        msg = mail.outbox[-1]
+        self.assertEqual(msg.to, ["boss@dqd.test"])
+        self.assertEqual(msg.cc, ["meera@dqd.test"])  # co-staff are CC'd (players never are)
+        self.assertIn("Team DQD Gaming Cafe", msg.alternatives[0][0])
+        self.assertIn("Dear Boss,", msg.body)
+        self.assertNotIn("Meera", msg.alternatives[0][0])  # other staff aren't listed
+
+    def test_leap_day_birthday_on_28_february(self):
+        from datetime import date
+
+        from hub.services.birthdays import birthday_people
+
+        self.boss.dob = date(1992, 2, 29)
+        self.boss.save()
+        self.assertIn(self.boss, birthday_people(date(2027, 2, 28)))
+        self.assertNotIn(self.boss, birthday_people(date(2028, 2, 28)))
+        self.assertIn(self.boss, birthday_people(date(2028, 2, 29)))
+
+    def test_festival_greetings_go_out_whatever_the_season_look(self):
+        from datetime import date
+
+        from hub.services import seasons
+
+        st = SiteSetting.get()
+        st.season_mode = "off"
+        st.save()
+        self.assertEqual(seasons.festivals_on(date(2026, 12, 25), st), ["christmas"])
+        st.disabled_seasons = ["christmas"]
+        self.assertEqual(seasons.festivals_on(date(2026, 12, 25), st), [])
+        self.assertEqual(seasons.festivals_on(date(2026, 12, 24), SiteSetting.get()), [])
 
 
 # ───────────────────────── live café ─────────────────────────
@@ -421,6 +572,31 @@ class LiveCafeTests(Base):
         self.assertEqual(statuses["PS5-01"], "closed")
         self.assertEqual(statuses["PS5-02"], "occupied")  # a running session is still shown honestly
         self.assertFalse(pub["cafe"]["open"])
+
+    def test_season_greeting_counts_super_admin_only(self):
+        from hub.services import seasons
+
+        r = self.client.get("/api/admin/season-greetings/counts", **self.login("boss@dqd.test"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(set(r.json()), set(seasons.SEASONS))
+        self.assertEqual(set(next(iter(r.json().values()))), {"staff", "customers", "skipped"})
+        self.assertIn(self.client.get("/api/admin/season-greetings/counts", **self.login("player@dqd.test")).status_code, (401, 403))
+
+    def test_kitchen_closes_with_the_floor_and_reopens_on_time(self):
+        auth = self.login("boss@dqd.test")
+        self.act(auth, "KITCHEN-01", "busy", activity="Preparing 4 orders")
+        self.act(auth, "PS5-01", "start", players=2)
+        kitchen = lambda: next(s for s in self.client.get("/api/live").json()["stations"] if s["code"] == "KITCHEN-01")  # noqa: E731
+        self.assertEqual(kitchen()["status"], "occupied")  # open hours: shown as staff set it
+        st = SiteSetting.get()
+        h = timezone.localtime().hour
+        st.open_hour, st.close_hour = (h + 2) % 24, (h + 4) % 24  # closing time has passed
+        st.save()
+        k = kitchen()
+        self.assertEqual((k["status"], k["activity"]), ("closed", ""))  # closed even though PS5-01 is still playing
+        st.open_hour, st.close_hour = (h - 2) % 24, (h + 3) % 24  # opening time comes round again
+        st.save()
+        self.assertEqual(kitchen()["status"], "occupied")  # stored status was never changed
 
 
 @override_settings(**LIVE_TEST)
@@ -724,6 +900,36 @@ class AstroDatesTests(TestCase):
         for key, fn in astro.COMPUTED.items():  # every year after the table still gets a date
             self.assertIsNotNone(fn(2033), key)
 
+    def test_kerala_sun_and_moon_festivals(self):
+        from datetime import date as D
+
+        from hub.services import astro
+
+        # Vishu = 1 Medam (sankranti before ~1 PM counts that day)
+        for y, d in ((2022, 14), (2023, 15), (2024, 14), (2025, 14)):
+            self.assertEqual(astro.vishu(y), D(y, 4, d), y)
+        for y, d in ((2022, 5), (2023, 24), (2024, 13), (2025, 2)):  # Kerala Vidyarambham day
+            self.assertEqual(astro.vijayadashami(y), D(y, 10, d), y)
+
+    def test_only_the_agreed_festivals(self):
+        from hub.services import seasons
+
+        self.assertEqual(list(seasons.SEASONS), [
+            "new_year", "republic_day", "valentines_day", "ramadan", "eid_ul_fitr", "vishu", "easter", "eid_al_adha",
+            "independence_day", "onam", "vijayadashami", "diwali", "kerala_piravi", "christmas", "annual_function"])
+        self.assertEqual(seasons.season_date_source("valentines_day", 2027), (date(2027, 2, 14), "fixed"))
+        st = SiteSetting.get()
+        self.assertEqual(seasons.current(st, date(2027, 2, 13))["key"], "valentines_day")
+        self.assertIsNone(seasons.season_date("annual_function", 2027, st))  # only when the admin sets a date
+        st.season_dates = {"christmas": "2027-12-20", "onam": "2027-09-13"}
+        self.assertEqual(seasons.season_date_source("christmas", 2027, st), (date(2027, 12, 25), "fixed"))  # fixed wins
+        self.assertEqual(seasons.season_date_source("onam", 2027, st), (date(2027, 9, 13), "override"))
+
+    def test_vishu_is_computed_not_fixed(self):
+        from hub.services import seasons
+
+        self.assertEqual(seasons.season_date_source("vishu", 2023), (date(2023, 4, 15), "computed"))
+
     def test_years_beyond_the_table_are_computed(self):
         from hub.services import seasons
 
@@ -747,7 +953,8 @@ class NewYearTimingTests(TestCase):
         self.assertEqual(eve["key"], "new_year")
         self.assertEqual(eve["greet_from"], "2027-01-01T00:00:00+05:30")  # greeting waits for midnight
         self.assertEqual(seasons.current(st, today=D(2027, 1, 1))["key"], "new_year")
-        self.assertNotEqual((seasons.current(st, today=D(2027, 1, 2)) or {}).get("key"), "new_year")
+        self.assertEqual(seasons.current(st, today=D(2027, 1, 5))["key"], "new_year")  # effects 4 more days after
+        self.assertNotEqual((seasons.current(st, today=D(2027, 1, 6)) or {}).get("key"), "new_year")
 
 
 
@@ -805,7 +1012,7 @@ class FestivalMailTests(Base):
         staff_mails = [m for m in mail.outbox if m.to[0] != "player@dqd.test"]
         bodies = {m.alternatives[0][0] for m in staff_mails}
         self.assertEqual(len(bodies), 4)  # nobody got the same message
-        self.assertTrue(all("ഓണാശംസകൾ" in m.subject for m in staff_mails))
+        self.assertTrue(all(m.subject == "Happy Onam" for m in staff_mails))  # English wish only, no name or email
         self.assertFalse(any("old@dqd.test" in m.to for m in mail.outbox))
         self.assertEqual(self.player.notifications.count(), 1)
         # running again sends nothing new
@@ -1016,3 +1223,66 @@ class ActivityLogCoverageTests(Base):
         self.assertTrue(vis and all(r["actor"] is None for r in vis))
         players = self.client.get("/api/admin/logs?who=players&limit=100", **sa).json()["results"]
         self.assertTrue(players and all(r["actor"] == str(self.player.id) for r in players))
+
+
+class FestivalCheckTests(Base):
+    """Calendarific is only a double-check: it is compared and stored, never applied by itself."""
+
+    HOLIDAYS = [
+        {"name": "Vishu", "date": {"iso": "2027-04-15"}},
+        {"name": "Thiruvonam", "date": {"iso": "2027-09-12"}},
+        {"name": "First Onam", "date": {"iso": "2027-09-11"}},
+        {"name": "Diwali/Deepavali", "date": {"iso": "2027-10-30"}},
+        {"name": "Ramzan Id/Eid-ul-Fitar", "date": {"iso": "2027-03-10"}},
+        {"name": "Bakrid/Eid ul-Adha", "date": {"iso": "2027-05-17"}},
+        {"name": "Vijaya Dashami", "date": {"iso": "2027-10-10"}},
+        {"name": "Easter Sunday", "date": {"iso": "2027-03-28"}},
+    ]
+
+    def test_name_matching(self):
+        from hub.services import festival_check
+
+        found = festival_check.match([(h["name"], h["date"]["iso"]) for h in self.HOLIDAYS], 2027)
+        self.assertEqual(found["onam"], "2027-09-12")  # Thiruvonam, not First Onam
+        self.assertEqual(found["eid_ul_fitr"], "2027-03-10")
+        self.assertEqual(found["eid_al_adha"], "2027-05-17")
+        self.assertEqual(found["vijayadashami"], "2027-10-10")
+        self.assertNotIn("ramadan", found)
+
+    @override_settings(CALENDARIFIC_API_KEY="test-key")
+    def test_run_stores_differences_without_changing_dates(self):
+        from unittest import mock
+
+        from hub.services import festival_check
+
+        resp = mock.Mock(status_code=200)
+        resp.json.return_value = {"meta": {"code": 200}, "response": {"holidays": self.HOLIDAYS}}
+        with mock.patch("hub.services.festival_check.requests.get", return_value=resp):
+            out = festival_check.run([2027])
+        r = out["results"]["2027"]
+        self.assertTrue(r["onam"]["match"])
+        self.assertFalse(r["diwali"]["match"])  # table says 29 Oct; Calendarific (in this test) 30 Oct
+        self.assertEqual(r["diwali"]["api"], "2027-10-30")
+        self.assertEqual(seasons.season_date("diwali", 2027, SiteSetting.get()), date(2027, 10, 29))  # unchanged
+        self.assertEqual(out["error"], "")
+
+    @override_settings(CALENDARIFIC_API_KEY="secret-key-123")
+    def test_errors_never_leak_the_key(self):
+        import requests
+        from unittest import mock
+
+        from hub.services import festival_check
+
+        boom = requests.ConnectionError("https://calendarific.com/api/v2/holidays?api_key=secret-key-123 failed")
+        with mock.patch("hub.services.festival_check.requests.get", side_effect=boom):
+            out = festival_check.run([2027])
+        self.assertIn("Could not reach Calendarific", out["error"])
+        self.assertNotIn("secret-key-123", str(SiteSetting.get().festival_check))
+
+    def test_verify_endpoint_needs_key_and_super_admin(self):
+        auth = self.login("boss@dqd.test")
+        with override_settings(CALENDARIFIC_API_KEY=""):
+            r = self.client.post("/api/admin/season-dates/verify", **auth)
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post("/api/admin/season-dates/verify", **self.login("player@dqd.test"))
+        self.assertIn(r.status_code, (401, 403))

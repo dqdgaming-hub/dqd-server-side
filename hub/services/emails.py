@@ -14,23 +14,34 @@ logger = logging.getLogger("hub")
 LOGO = Path(__file__).resolve().parent.parent / "static" / "brand" / "logo.png"
 
 
+# Festival greetings and birthday wishes are personal letters, not newsletters: their own design, no logo image, a hand-written plain-text
+# part and a real Reply-To — the signals Gmail uses to keep a mail in Primary instead of Promotions.
+PERSONAL_TEMPLATES = {"season_staff", "season_customer", "birthday"}
+
+
+def friendly_name(user):
+    """First (or last) name for greetings and subjects — never an email address or phone number."""
+    return (getattr(user, "first_name", "") or getattr(user, "last_name", "") or "").strip()
+
+
 class BrandedEmail(EmailMultiAlternatives):
     """Puts the logo (cid:dqdlogo) and any extra inline images inside the HTML part as multipart/related."""
 
-    def __init__(self, *args, inline=None, **kwargs):
+    def __init__(self, *args, inline=None, logo=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.inline = inline or []  # [(cid, bytes, mimetype, filename)]
+        self.logo = logo and LOGO.exists()
 
     def related_parts(self):
         """Inline images as (cid, bytes, mimetype, filename) — used by the Resend API backend."""
-        parts = [("dqdlogo", LOGO.read_bytes(), "image/png", "logo.png")] if LOGO.exists() else []
+        parts = [("dqdlogo", LOGO.read_bytes(), "image/png", "logo.png")] if self.logo else []
         return parts + [(cid, data, mime or "image/jpeg", filename) for cid, data, mime, filename in self.inline]
 
     def _add_bodies(self, msg):
         msg = super()._add_bodies(msg)
         for part in msg.walk():
             if part.get_content_type() == "text/html":
-                if LOGO.exists():
+                if self.logo:
                     part.add_related(LOGO.read_bytes(), "image", "png", cid="<dqdlogo>", filename="logo.png")
                 for cid, data, mime, filename in self.inline:
                     main, _, sub = (mime or "image/jpeg").partition("/")
@@ -48,17 +59,18 @@ def admin_recipients():
     )
 
 
-def send(template, to, subject, context=None, attachments=None, fail_silently=True, inline=None):
-    """attachments: list of (filename, bytes, mimetype); inline: list of (cid, bytes, mimetype, filename).
-    Returns False without sending when the daily / monthly email limit is reached (see services.mail_quota)."""
+def send(template, to, subject, context=None, attachments=None, fail_silently=True, inline=None, cc=None):
+    """attachments: list of (filename, bytes, mimetype); inline: list of (cid, bytes, mimetype, filename); cc: extra
+    visible recipients. Returns False without sending when the daily / monthly email limit is reached (see services.mail_quota)."""
     from hub.services import mail_quota
 
     to = [t for t in (to if isinstance(to, (list, tuple)) else [to]) if t]
     if not to:
         return False
+    cc = [c for c in (cc or []) if c and c not in to]
     kind = mail_quota.kind_for(template)
-    if not mail_quota.reserve(len(to), kind):
-        mail_quota.record(to, subject, template, kind, "blocked")
+    if not mail_quota.reserve(len(to) + len(cc), kind):
+        mail_quota.record(to + cc, subject, template, kind, "blocked")
         mail_quota.flag()
         logger.warning("email limit reached — not sent: %s (%s)", subject, template)
         return False
@@ -69,20 +81,24 @@ def send(template, to, subject, context=None, attachments=None, fail_silently=Tr
         **(context or {}),
     }
     html = render_to_string(f"emails/{template}.html", ctx)
-    msg = BrandedEmail(subject, strip_tags(html), settings.DEFAULT_FROM_EMAIL, to, inline=inline)
+    personal = template in PERSONAL_TEMPLATES
+    text = render_to_string(f"emails/{template}.txt", ctx) if personal else strip_tags(html)
+    msg = BrandedEmail(subject, text, (settings.FESTIVAL_FROM_EMAIL if personal else None) or settings.DEFAULT_FROM_EMAIL, to,
+                       inline=inline, logo=not personal, cc=cc or None,
+                       reply_to=[settings.REPLY_TO_EMAIL] if personal and settings.REPLY_TO_EMAIL else None)
     msg.attach_alternative(html, "text/html")
     for name, data, mime in attachments or []:
         msg.attach(name, data, mime)
     try:
         msg.send()
     except Exception:
-        mail_quota.release(len(to))
-        mail_quota.record(to, subject, template, kind, "failed")
+        mail_quota.release(len(to) + len(cc))
+        mail_quota.record(to + cc, subject, template, kind, "failed")
         logger.exception("email send failed: %s", subject)
         if not fail_silently:
             raise
         return False
-    mail_quota.record(to, subject, template, kind, "sent")
+    mail_quota.record(to + cc, subject, template, kind, "sent")
     return True
 
 

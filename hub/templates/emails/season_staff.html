@@ -1,13 +1,16 @@
-{% extends "emails/base.html" %}{% block content %}
-<div style="text-align:center;font-size:46px;line-height:1;margin:0 0 10px;">{{ emoji }}</div>
-<h1 style="margin:0 0 4px;font-size:26px;color:#fff;text-align:center;line-height:1.25;">{{ title }}, {{ name }}!</h1>
-<p style="margin:0 0 20px;color:#29AAE4;font-size:18px;font-weight:700;text-align:center;">{{ title_ml }}</p>
-<p style="margin:0 0 14px;color:#c4cad5;font-size:15.5px;line-height:1.7;">{{ festival_line }}</p>
-{% if festival_line_ml %}<p style="margin:0 0 14px;color:#c4cad5;font-size:15.5px;line-height:1.8;">{{ festival_line_ml }}</p>{% endif %}
-<p style="margin:0 0 18px;color:#e6ebf2;font-size:15.5px;line-height:1.7;">{{ wish }}</p>
-<div style="margin:6px 0 4px;padding:18px 20px;border-radius:16px;background:#1b1e26;border-left:4px solid #29AAE4;">
-  <div style="color:#fff;font-size:16px;line-height:1.6;font-style:italic;">&ldquo;{{ quote }}&rdquo;</div>
-  <div style="color:#8a94a6;font-size:13px;margin-top:8px;">— {{ quote_by }}</div>
-</div>
-<p style="margin:22px 0 0;color:#c4cad5;font-size:14px;">Warm wishes,<br><strong style="color:#fff;">The {{ venue }} family</strong></p>
-{% endblock %}
+{% include "emails/_festival_open.html" with preview=festival_line %}
+    <h1 style="margin:0;font-size:30px;line-height:1.25;color:{{ theme.accent }};font-weight:700;">{{ title }}{% if name %}, {{ name }}{% endif %}!</h1>
+    <p style="margin:8px 0 22px;font-size:19px;color:{{ theme.accent2 }};font-family:'Noto Sans Malayalam','Manjari',sans-serif;">{{ title_ml }}</p>
+  </td></tr>
+  <tr><td style="padding:0 6px;font-size:16.5px;line-height:1.75;color:{{ theme.ink }};">
+    <p style="margin:0 0 14px;">{{ festival_line }}</p>
+    {% if festival_line_ml %}<p style="margin:0 0 14px;font-family:'Noto Sans Malayalam','Manjari',sans-serif;">{{ festival_line_ml }}</p>{% endif %}
+    <p style="margin:0 0 20px;">{{ wish }}</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:18px 20px;border-radius:16px;border:1px dashed {{ theme.accent }};text-align:center;">
+      <div style="font-size:17px;line-height:1.6;font-style:italic;">&ldquo;{{ quote }}&rdquo;</div>
+      <div style="font-size:13px;margin-top:8px;color:{{ theme.soft }};">— {{ quote_by }}</div>
+    </td></tr></table>
+    <p style="margin:24px 0 0;">With love and warm wishes,<br><strong style="color:{{ theme.accent }};">Your {{ venue }} family</strong></p>
+  </td></tr>
+  <tr><td style="text-align:center;padding:0 6px;">
+{% include "emails/_festival_close.html" %}

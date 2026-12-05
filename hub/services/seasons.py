@@ -1,38 +1,50 @@
 """Festive season mode.
 
-A season becomes active `lead` days (default 10) before its date and runs for `span` days
-(default 1, Ramadan 29). If two overlap, a festival still ahead wins over one already running,
+A season becomes active `lead` days (default 5; Christmas 10, New Year only on the eve) before its date and runs for
+`span` days (default 1 = ends on the day; Christmas and New Year 5 = 4 more days; Ramadan 29 = the whole month). If two overlap, a festival still ahead wins over one already running,
 and between two ahead the earlier date wins (Christmas → New Year, Ramadan → Eid).
 
 Dates are found automatically for every year:
   fixed-date festivals → the calendar date; Easter → the Computus;
-  moon festivals (Diwali, Onam, Ramadan, Eid, Bakrid) → the published date table where we have one,
-  otherwise computed from the sun and moon (services/astro.py).
+  sun and moon festivals (Vishu, Navaratri/Vijayadashami, Diwali, Onam, Ramadan,
+  Eid, Bakrid) → the published date table where we have one, otherwise computed from the sun and moon (services/astro.py).
+Twice a year (1 Jan, 1 Jun) services/festival_check.py compares these dates with the Calendarific holiday API and
+shows any difference in Settings; it never changes a date by itself.
 The super admin can still override any date in Settings (e.g. when the Eid moon is sighted a day later).
 """
 from datetime import date, timedelta
 
 from django.utils import timezone
 
-LEAD_DAYS = 10
+LEAD_DAYS = 5
 
 SEASONS = {
     # Effects from New Year's Eve; the greeting appears only at 12:00 AM on 1 January (greet_on_day).
+    # Christmas and New Year are the only festivals whose effects carry on after the day: 4 more days (span 5).
+    # New Year starts on the eve (lead 1) so it doesn't cut short Christmas's days after the 25th.
     "new_year": {"name": "New Year", "greeting": "Happy New Year! Fresh year, fresh save file — let's make it legendary", "effect": "fireworks",
-                 "lead": 1, "span": 1, "greet_on_day": True},
+                 "lead": 1, "span": 5, "greet_on_day": True},
     "republic_day": {"name": "Republic Day", "greeting": "Happy Republic Day! Proud, united and ready to play", "effect": "tricolor"},
-    "ramadan": {"name": "Ramadan", "greeting": "Ramadan Kareem! Wishing you a peaceful, blessed month", "effect": "crescent", "lead": 2, "span": 29},
-    "eid_ul_fitr": {"name": "Eid ul-Fitr", "greeting": "Eid Mubarak! Celebrate together, play together", "effect": "lanterns", "lead": 3, "span": 1},
+    "valentines_day": {"name": "Valentine's Day", "greeting": "Happy Valentine's Day! Player 2 has entered the game — bring your favourite person",
+                       "effect": "hearts", "span": 1},
+    "ramadan": {"name": "Ramadan", "greeting": "Ramadan Kareem! Wishing you a peaceful, blessed month", "effect": "crescent", "span": 29},
+    "eid_ul_fitr": {"name": "Eid ul-Fitr", "greeting": "Eid Mubarak! Celebrate together, play together", "effect": "lanterns", "span": 1},
     "vishu": {"name": "Vishu", "greeting": "Vishu Ashamsakal! May your year be golden like konna", "effect": "konna"},
     "easter": {"name": "Easter", "greeting": "Happy Easter! He is risen — joy, hope and a basket full of wins", "effect": "eggs"},
     "eid_al_adha": {"name": "Bakrid (Eid al-Adha)", "greeting": "Eid Mubarak! Warm wishes to you and your family", "effect": "lanterns", "span": 1},
     "independence_day": {"name": "Independence Day", "greeting": "Happy Independence Day! Free to dream, free to play — Jai Hind", "effect": "tricolor"},
     "onam": {"name": "Onam", "greeting": "Happy Onam! Pookkalam, sadya and game nights — Ponnonam wishes from the DQD squad", "effect": "petals", "span": 1},
+    "vijayadashami": {"name": "Navaratri & Vijayadashami", "greeting": "Happy Vijayadashami! A great day to start something new — even a new high score",
+                      "effect": "diyas"},
     "diwali": {"name": "Diwali", "greeting": "Happy Diwali! Light up the screens", "effect": "diyas", "span": 1},
-    "kerala_piravi": {"name": "Kerala Piravi", "greeting": "Kerala Piravi Ashamsakal! Happy birthday, God's own country", "effect": "kerala", "lead": 3},
-    "christmas": {"name": "Christmas", "greeting": "Merry Christmas! Jingle all the way to the next level", "effect": "snow", "span": 1},
+    "kerala_piravi": {"name": "Kerala Piravi", "greeting": "Kerala Piravi Ashamsakal! Happy birthday, God's own country", "effect": "kerala"},
+    "christmas": {"name": "Christmas", "greeting": "Merry Christmas! Jingle all the way to the next level", "effect": "snow", "lead": 10, "span": 5},
     "annual_function": {"name": "DQD Annual Fest", "greeting": "It's our annual fest — thank you for playing with us!", "effect": "confetti"},
 }
+
+# Festivals on the same date every year: never overridden, never checked against Calendarific.
+FIXED = {"christmas": (12, 25), "new_year": (1, 1), "republic_day": (1, 26), "valentines_day": (2, 14),
+         "independence_day": (8, 15), "kerala_piravi": (11, 1)}
 
 # Best-known dates for festivals that move every year (super admin can override).
 TABLE = {
@@ -69,20 +81,46 @@ def season_date_source(key, year, settings_obj=None):
     return d, src
 
 
-def _season_date(key, year, settings_obj=None):
-    overrides = (settings_obj.season_dates if settings_obj else {}) or {}
-    ov = overrides.get(key)
-    if ov:
-        try:
-            d = date.fromisoformat(ov)
-            if d.year == year:
-                return d, "override"
-        except ValueError:
-            pass
-    fixed = {"christmas": (12, 25), "new_year": (1, 1), "vishu": (4, 14), "republic_day": (1, 26),
-             "independence_day": (8, 15), "kerala_piravi": (11, 1)}
-    if key in fixed:
-        return date(year, *fixed[key]), "fixed"
+# An override corrects a moving festival (moon sighting, regional calendar) by a few days — never by months.
+MAX_SHIFT_DAYS = 20
+
+
+def override_problem(key, value, settings_obj=None):
+    """Why this override can't be used (a sentence for the admin), or None when it's fine."""
+    if key not in SEASONS:
+        return "Unknown festival."
+    name = SEASONS[key]["name"]
+    if key in FIXED:
+        return f"{name} is always on the same date."
+    if key == "annual_function":
+        return "Set the annual function date in its own box."
+    try:
+        d = date.fromisoformat(str(value))
+    except ValueError:
+        return "Use a date like 2027-03-10."
+    auto = _season_date(key, d.year, settings_obj, overrides=False)[0]
+    if auto and abs((d - auto).days) > MAX_SHIFT_DAYS:
+        return (f"{name} {d.year} is expected on {auto:%d %b %Y}. An override can move it by up to {MAX_SHIFT_DAYS} days "
+                f"({auto - timedelta(days=MAX_SHIFT_DAYS):%d %b} – {auto + timedelta(days=MAX_SHIFT_DAYS):%d %b}).")
+    return None
+
+
+def valid_overrides(settings_obj=None, today=None):
+    """Stored overrides that actually apply: right festival, close to its real date, and not already over."""
+    today = today or timezone.localdate()
+    stored = (settings_obj.season_dates if settings_obj else {}) or {}
+    return {k: v for k, v in stored.items()
+            if v and not override_problem(k, v, settings_obj) and window(k, date.fromisoformat(v))[1] >= today}
+
+
+def _season_date(key, year, settings_obj=None, overrides=True):
+    if key in FIXED:  # same date every year — overrides don't apply
+        return date(year, *FIXED[key]), "fixed"
+    ov = ((settings_obj.season_dates if settings_obj else {}) or {}).get(key) if overrides else None
+    if ov and not override_problem(key, ov, settings_obj):  # a stray / mistyped override is ignored
+        d = date.fromisoformat(ov)
+        if d.year == year:
+            return d, "override"
     if key == "easter":
         return easter(year), "computed"
     if key == "annual_function":
@@ -126,6 +164,17 @@ def upcoming(today=None, settings_obj=None):
     return sorted(out)
 
 
+def festivals_on(today=None, settings_obj=None):
+    """Enabled festivals whose day is today — the greeting mails go out for these whatever the season-mode look is
+    (Automatic, Force a season or Off), and even when another festival's look is showing."""
+    from hub.models import SiteSetting
+
+    s = settings_obj or SiteSetting.get()
+    today = today or timezone.localdate()
+    disabled = set(s.disabled_seasons or [])
+    return [k for k in SEASONS if k not in disabled and season_date(k, today.year, s) == today]
+
+
 def current(settings_obj=None, today=None):
     from hub.models import SiteSetting
 
@@ -151,6 +200,13 @@ def current(settings_obj=None, today=None):
 
 def calendar(settings_obj=None):
     today = timezone.localdate()
-    return [{"key": k, "name": SEASONS[k]["name"], "date": d.isoformat(), "starts": window(k, d)[0].isoformat(),
-             "ends": window(k, d)[1].isoformat(), "source": season_date_source(k, d.year, settings_obj)[1]}
-            for d, k in upcoming(today, settings_obj)]
+    out = []
+    for d, k in upcoming(today, settings_obj):
+        auto = _season_date(k, d.year, settings_obj, overrides=False)[0]
+        out.append({"key": k, "name": SEASONS[k]["name"], "date": d.isoformat(), "starts": window(k, d)[0].isoformat(),
+                    "ends": window(k, d)[1].isoformat(), "source": season_date_source(k, d.year, settings_obj)[1],
+                    # the date without any override, and the range an override may use (for the Settings date picker)
+                    "auto_date": auto.isoformat() if auto else None,
+                    "min": (auto - timedelta(days=MAX_SHIFT_DAYS)).isoformat() if auto else None,
+                    "max": (auto + timedelta(days=MAX_SHIFT_DAYS)).isoformat() if auto else None})
+    return out

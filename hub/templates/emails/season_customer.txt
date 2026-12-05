@@ -1,0 +1,11 @@
+{% autoescape off %}{{ title }}{% if name %}, {{ name }}{% endif %}!
+{{ title_ml }}
+
+{{ headline }}
+
+{{ body }}
+
+Pick a time here: {{ link }} — or just reply to this mail.
+
+Warm wishes,
+The {{ venue }} team{% endautoescape %}

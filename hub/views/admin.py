@@ -861,6 +861,16 @@ class FinanceViewSet(viewsets.ModelViewSet):
             qs = qs.filter(kind=p["kind"])
         return qs
 
+    @action(detail=False, methods=["get"])
+    def categories(self, request):
+        """Every category used so far, per kind, most used first (for the type-or-pick category field)."""
+        rows = (m.FinanceEntry.objects.exclude(category="").values("kind", "category")
+                .annotate(n=Count("id")).order_by("kind", "-n", "category"))
+        out = {"income": [], "expense": []}
+        for r in rows:
+            out.setdefault(r["kind"], []).append(r["category"])
+        return Response(out)
+
     def perform_create(self, serializer):
         e = serializer.save(created_by=self.request.user, updated_by=self.request.user)
         log(self.request, "finance_entry_added", "finance", e.title, kind=e.kind, amount=str(e.amount))
@@ -1132,10 +1142,14 @@ def site_settings(request):
                 raise ValidationError({"manual_season": "Unknown season."})
             st.manual_season = d["manual_season"] or ""
         if "season_dates" in d:
-            clean = {}
+            clean, before = {}, st.season_dates or {}
             for k, v in (d["season_dates"] or {}).items():
-                if k in seasons.SEASONS and v:
-                    parse_date(v, "season_dates")
+                if not v:
+                    continue  # cleared
+                problem = seasons.override_problem(k, v, st)
+                if problem and before.get(k) != v:  # the date the admin just entered: say what's wrong
+                    raise ValidationError({"season_dates": problem})
+                if not problem:  # stray old values (fixed festivals, months off) are quietly dropped
                     clean[k] = v
             st.season_dates = clean
         if "disabled_seasons" in d:
@@ -1174,10 +1188,11 @@ def site_settings(request):
         "show_stats": st.show_stats, "stats_base_visitors": st.stats_base_visitors, "stats_base_bookings": st.stats_base_bookings,
         "stats_base_customers": st.stats_base_customers,
         "closed_today": st.closed_on == timezone.localdate(), "closed_note": st.closed_note,
-        "season_mode": st.season_mode, "manual_season": st.manual_season, "season_dates": st.season_dates,
+        "season_mode": st.season_mode, "manual_season": st.manual_season, "season_dates": seasons.valid_overrides(st),
         "disabled_seasons": st.disabled_seasons, "annual_function_date": st.annual_function_date,
         "birthday_wishes": st.birthday_wishes, "current_season": seasons.current(st), "calendar": seasons.calendar(st),
-        "seasons": [{"key": k, **v} for k, v in seasons.SEASONS.items()], "lead_days": seasons.LEAD_DAYS,
+        "festival_check": st.festival_check, "festival_api_configured": bool(settings.CALENDARIFIC_API_KEY),
+        "seasons": [{"key": k, **v, "fixed": k in seasons.FIXED} for k, v in seasons.SEASONS.items()], "lead_days": seasons.LEAD_DAYS,
         "staff_birthdays": [
             {"name": u.full_name, "role": u.role, "dob": u.dob}
             for u in m.User.objects.filter(role__in=["admin", "super_admin"], status="active").exclude(dob=None).order_by("dob__month", "dob__day")
@@ -1658,6 +1673,28 @@ def season_greetings_now(request):
     log(request, "season_greetings_preview" if dry else "season_greetings_sent", "settings", key, **out)
     return Response({"season": key, "dry_run": dry, **out})
 
+
+@api_view(["GET"])
+@permission_classes([IsSuperAdmin])
+def season_greetings_counts(request):
+    """Super admin: who would get each festival's greetings right now (read only, shown in the Season mode table)."""
+    from hub.services import festival_mail, seasons
+
+    return Response({k: festival_mail.send_season_greetings(k, dry_run=True) for k in seasons.SEASONS})
+
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperAdmin])
+def season_dates_verify(request):
+    """Super admin: compare the festival dates with Calendarific right now (also runs on 1 Jan and 1 Jun)."""
+    from hub.services import festival_check
+
+    if not festival_check.configured():
+        raise ValidationError({"detail": "Add CALENDARIFIC_API_KEY to the server's .env to turn on the date check."})
+    out = festival_check.run()
+    log(request, "festival dates check run", "settings", "calendarific", error=bool(out.get("error")))
+    return Response(out)
 
 
 @api_view(["GET"])

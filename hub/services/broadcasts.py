@@ -144,7 +144,7 @@ def send_emails(broadcast_uid):
         if mail_quota.remaining("bulk") <= 0:  # today's allowance is used up — continue tomorrow
             paused = True
             break
-        ctx = {"name": u.first_name or u.full_name, "subject": b.subject, "message": b.message, "link": b.link,
+        ctx = {"name": emails.friendly_name(u), "subject": b.subject, "message": b.message, "link": b.link,
                "has_attachment": bool(files), **(b.context or {})}
         if emails.send(b.template or "broadcast", u.email, b.subject, ctx, attachments=files or None):
             sent += 1

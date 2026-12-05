@@ -61,10 +61,58 @@ CLOSERS = [
 ]
 
 
+# Birthday letter colours (email clients need plain hex values inline).
+BIRTHDAY_THEME = {"accent": "#d6457a", "ink": "#24212b", "soft": "#6b6474"}
+SIGN_OFF = "Team DQD Gaming Cafe"
+
+
+def birthday_people(today):
+    """Staff whose birthday is today. In a non-leap year, 29 February birthdays are celebrated on 28 February."""
+    import calendar
+
+    from django.db.models import Q
+
+    from hub.models import User
+
+    cond = Q(dob__month=today.month, dob__day=today.day)
+    if today.month == 2 and today.day == 28 and not calendar.isleap(today.year):
+        cond |= Q(dob__month=2, dob__day=29)
+    return User.objects.filter(cond, role__in=["admin", "super_admin"], status="active").exclude(email=None).exclude(email="")
+
+
+def co_staff_emails(user):
+    """Everyone else on the team (active staff and admins with an email), CC'd so they know it's their birthday."""
+    from hub.models import User
+
+    return list(User.objects.filter(role__in=["admin", "super_admin"], status="active").exclude(pk=user.pk)
+                .exclude(email=None).exclude(email="").exclude(email__iexact=user.email).order_by("created_at")
+                .values_list("email", flat=True))
+
+
+def card_context(user, year):
+    """Everything the birthday template shows (the template itself has no logic beyond loops and ifs)."""
+    import re
+
+    from hub.services import emails
+
+    key, headline, paragraphs, closer = compose(user, year)
+    # The card's title already says "Happy Birthday, Name!" — under it show only the playful part of the headline.
+    tagline = re.sub(r"^(happy birthday,?\s*[^!—]*?\s*[!—]\s*|[^,!]+,\s*happy birthday!\s*)", "", headline, flags=re.I).strip() or headline
+    tagline = tagline[:1].upper() + tagline[1:]
+    name = emails.friendly_name(user)
+    return key, {
+        "headline": headline, "tagline": tagline, "paragraphs": paragraphs, "closer": closer, "name": name,
+        "initial": name[:1].upper(),  # empty when there's no name: the letter shows a cake instead
+        "sign_off": SIGN_OFF, "theme": BIRTHDAY_THEME,
+    }
+
+
 def compose(user, year):
     rnd = random.Random(f"{user.pk}-{year}")
     key, headline, body = rnd.choice(OPENERS)
-    name = user.first_name or "friend"
+    from hub.services.emails import friendly_name
+
+    name = friendly_name(user) or "friend"  # same name as the title and subject (first name, else last name)
     years = (timezone.localdate() - user.created_at.date()).days // 365 if user.created_at else 0
     tenure = [line for y, line in TENURE if years >= y][-1]
     paragraphs = [body, tenure, ROLE_LINE.get(user.role, ""), MONTH_LINES.get(user.dob.month, "") if user.dob else ""]
@@ -76,39 +124,49 @@ def _photo(user):
     if not user.avatar_id:
         return None
     try:
+        from io import BytesIO
+
+        from PIL import Image
+
         from hub.services.files import read_file
 
-        f = user.avatar
-        ext = (f.content_type or "image/jpeg").split("/")[-1].replace("jpeg", "jpg")
-        return ("bdayphoto", read_file(f), f.content_type or "image/jpeg", f"{(user.first_name or 'you').lower()}-birthday.{ext}")
+        # Uploads are stored as WebP, which Outlook and some phone mail apps can't show: send a JPEG instead.
+        img = Image.open(BytesIO(read_file(user.avatar))).convert("RGB")
+        buf = BytesIO()
+        img.save(buf, "JPEG", quality=88)
+        return ("bdayphoto", buf.getvalue(), "image/jpeg", f"{(user.first_name or 'you').lower()}-birthday.jpg")
     except Exception:  # a broken file must never stop the wish
         logger.exception("could not attach birthday photo for %s", user.pk)
         return None
 
 
 def run_birthday_wishes(today=None):
-    from hub.models import BirthdayWish, SiteSetting, User
+    from hub.models import BirthdayWish, SiteSetting
     from hub.services import emails
     from hub.services.logs import log
 
     if not SiteSetting.get().birthday_wishes:
         return 0
     today = today or timezone.localdate()
-    people = User.objects.filter(role__in=["admin", "super_admin"], status= "active", dob__month=today.month,
-                                 dob__day=today.day).exclude(email=None)
     sent = 0
-    for u in people:
+    for u in birthday_people(today):
         try:
-            wish = BirthdayWish.objects.create(user=u, year=today.year)
+            wish = BirthdayWish.objects.create(user=u, year=today.year)  # claims this year's wish (no double sends)
         except IntegrityError:
             continue  # already wished this year
-        key, headline, paragraphs, closer = compose(u, today.year)
+        key, ctx = card_context(u, today.year)
         photo = _photo(u)
-        ok = emails.send("birthday", u.email, f"{headline}", {"headline": headline, "paragraphs": paragraphs,
-                                                                 "closer": closer, "name": u.first_name, "has_photo": bool(photo)},
-                         attachments=[(photo[3], photo[1], photo[2])] if photo else None, inline=[photo] if photo else None)
+        subject = f"Happy Birthday, {ctx['name']}" if ctx["name"] else "Happy Birthday"  # plain, personal subject: no emoji or offers
+        # Their own photo: shown at the top of the letter and attached, so they can save it.
+        # The rest of the team is CC'd, so everyone knows it's their birthday (and can reply-all with wishes).
+        team = co_staff_emails(u)
+        ok = emails.send("birthday", u.email, subject, {**ctx, "has_photo": bool(photo)}, cc=team,
+                         inline=[photo] if photo else None, attachments=[(photo[3], photo[1], photo[2])] if photo else None)
+        log(None, "birthday_wish_sent" if ok else "birthday_wish_failed", "system", u, actor=u, message=key, cc=len(team))
+        if not ok:  # email limit reached / provider down: free the claim so the 1 PM catch-up run tries again
+            wish.delete()
+            continue
         wish.message_key = key
         wish.save(update_fields=["message_key"])
-        log(None, "birthday_wish_sent" if ok else "birthday_wish_failed", "system", u, actor=u, message=key)
         sent += 1
     return sent

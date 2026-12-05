@@ -1,6 +1,6 @@
 """Festival greetings by email, sent on the festival day (after the daily season check at 12:05 AM).
 
-1. Staff & admins first — a personal wish + a quote, never about games, and no two people get the same pair.
+1. Staff & admins first — a wish + a quote picked for that festival, never about games; no two people get the same pair while pairs last.
    Some lines are in Malayalam.
 2. Then players — registered users with a completed booking in the last 60 days. Everyone gets the same
    festive message (with Malayalam slang the crowd uses today) that nudges them to book a slot. They also see it
@@ -25,6 +25,7 @@ CUSTOMER_WINDOW_DAYS = 60
 TITLES = {
     "new_year": ("Happy New Year", "പുതുവത്സരാശംസകൾ", "✨"),
     "republic_day": ("Happy Republic Day", "റിപ്പബ്ലിക് ദിനാശംസകൾ", "🇮🇳"),
+    "valentines_day": ("Happy Valentine's Day", "പ്രണയദിനാശംസകൾ", "💖"),
     "ramadan": ("Ramadan Kareem", "റമദാൻ കരീം", "🌙"),
     "eid_ul_fitr": ("Eid Mubarak", "ഈദ് മുബാറക്", "🌙"),
     "vishu": ("Happy Vishu", "വിഷു ആശംസകൾ", "🌼"),
@@ -32,14 +33,48 @@ TITLES = {
     "eid_al_adha": ("Eid Mubarak", "ബക്രീദ് ആശംസകൾ", "🌙"),
     "independence_day": ("Happy Independence Day", "സ്വാതന്ത്ര്യദിനാശംസകൾ", "🇮🇳"),
     "onam": ("Happy Onam", "ഓണാശംസകൾ", "🌸"),
+    "vijayadashami": ("Happy Navaratri & Vijayadashami", "നവരാത്രി, വിജയദശമി ആശംസകൾ", "📚"),
     "diwali": ("Happy Diwali", "ദീപാവലി ആശംസകൾ", "🪔"),
     "kerala_piravi": ("Happy Kerala Piravi", "കേരളപ്പിറവി ആശംസകൾ", "🌴"),
     "christmas": ("Merry Christmas", "ക്രിസ്മസ് ആശംസകൾ", "🎄"),
     "annual_function": ("Happy DQD Fest", "ആഘോഷാശംസകൾ", "🎉"),
 }
 
+# Mail theme per festival: page, card, accent, second accent, ink on accent, ornament row (text only — no images,
+# so the mail reads like a personal card and stays out of Gmail's Promotions tab).
+THEMES = {
+    "new_year": ("#0d1030", "#161a45", "#f2c14e", "#8ad1f0", "#0d1030", "✦ ✧ ✦ ✧ ✦"),
+    "republic_day": ("#f6f2ea", "#ffffff", "#ff9933", "#138808", "#ffffff", "◆ ◇ ◆ ◇ ◆"),
+    "valentines_day": ("#2a0d17", "#3a1220", "#ff5e7e", "#ffb3c6", "#2a0d17", "♥ ♡ ♥ ♡ ♥"),
+    "ramadan": ("#0b1f2a", "#11303f", "#f4d98f", "#7fc8b6", "#0b1f2a", "☾ ✦ ☾ ✦ ☾"),
+    "eid_ul_fitr": ("#0b2a24", "#113b33", "#f4d98f", "#7fd0b0", "#0b2a24", "☾ ✦ ☾ ✦ ☾"),
+    "vishu": ("#fff8dc", "#ffffff", "#e0a800", "#3f9b3a", "#ffffff", "❀ ✿ ❀ ✿ ❀"),
+    "easter": ("#fdf3f8", "#ffffff", "#c86fa8", "#7cc4e8", "#ffffff", "✿ ❀ ✿ ❀ ✿"),
+    "eid_al_adha": ("#0b2a24", "#113b33", "#f4d98f", "#7fd0b0", "#0b2a24", "☾ ✦ ☾ ✦ ☾"),
+    "independence_day": ("#f6f2ea", "#ffffff", "#ff9933", "#138808", "#ffffff", "◆ ◇ ◆ ◇ ◆"),
+    "onam": ("#fff6e6", "#ffffff", "#e8742c", "#3f9b3a", "#ffffff", "❀ ✿ ❀ ✿ ❀"),
+    "vijayadashami": ("#fff4e0", "#ffffff", "#e8742c", "#b8860b", "#ffffff", "✺ ❀ ✺ ❀ ✺"),
+    "diwali": ("#1e0f05", "#2c1708", "#ffb347", "#ff6f3c", "#1e0f05", "✦ ✺ ✦ ✺ ✦"),
+    "kerala_piravi": ("#effaf0", "#ffffff", "#2e8b57", "#e0a800", "#ffffff", "❦ ✿ ❦ ✿ ❦"),
+    "christmas": ("#0e2418", "#14331f", "#e5484d", "#f2c14e", "#ffffff", "❄ ✦ ❄ ✦ ❄"),
+    "annual_function": ("#0b1e28", "#12303f", "#29aae4", "#f2c14e", "#0b1e28", "✦ ✧ ✦ ✧ ✦"),
+}
+DEFAULT_THEME = THEMES["annual_function"]
+
+
+def theme(season):
+    page, card, accent, accent2, on_accent, ornament = THEMES.get(season, DEFAULT_THEME)
+    light = page.startswith("#f") or page.startswith("#e")
+    return {"page": page, "card": card, "accent": accent, "accent2": accent2, "on_accent": on_accent, "ornament": ornament,
+            "ink": "#2a2522" if light else "#f5f1ea", "soft": "#5f5650" if light else "#cfc7bb", "line": "#eadfce" if light else "#ffffff22"}
+
+
 # A line that belongs to the festival itself (staff mails open with one of these).
 FESTIVAL_LINES = {
+    "valentines_day": ["May your day be full of the people who make your heart light — partners, friends, family, all of them.",
+                       "സ്നേഹം പങ്കുവെക്കുന്ന ഓരോ നിമിഷവും നിങ്ങളുടെ ജീവിതം കൂടുതൽ മനോഹരമാക്കട്ടെ."],
+    "vijayadashami": ["Nine nights of light end in a day of new beginnings — may every first letter you write today lead to wisdom and success.",
+                      "ഹരിശ്രീ കുറിക്കുന്ന ഈ പുണ്യദിനം അറിവിന്റെയും വിജയത്തിന്റെയും പുതിയ വാതിലുകൾ തുറക്കട്ടെ."],
     "new_year": ["May the new year bring you calm mornings, kind people and dreams that finally come true.",
                  "പുതിയ വർഷം നിങ്ങൾക്കും കുടുംബത്തിനും ആരോഗ്യവും സന്തോഷവും നിറഞ്ഞതാകട്ടെ."],
     "republic_day": ["Here's to the freedom to think, speak and build the life we choose — together.",
@@ -105,8 +140,130 @@ QUOTES = [
     ("പതുക്കെ തിന്നാൽ പനയും തിന്നാം. (Slow and steady can eat even a palm tree.)", "Malayalam proverb"),
 ]
 
+
+# Wishes and quotes that belong to each festival, so every line in the mail fits the day it is for.
+# STAFF_WISHES / QUOTES above are only the fallback for a festival missing here.
+FESTIVAL_WISHES = {
+    "new_year": ["May this year bring you good health, steady plans and plenty of reasons to celebrate.",
+                 "Here's to a fresh start — new goals, old friends and the courage to try something new.",
+                 "May every month of the new year give you one happy memory worth keeping.",
+                 "Thank you for everything you gave last year. May this one give a lot back to you."],
+    "republic_day": ["Proud to celebrate our Constitution and the freedom it gives each of us to grow.",
+                     "May the spirit of unity we celebrate today stay with us all year.",
+                     "Here's to a nation built by ordinary people doing their work with care — people like you.",
+                     "Wishing you and your family a proud and peaceful Republic Day."],
+    "valentines_day": ["May today remind you how loved you are — by family, friends and everyone you've been kind to.",
+                       "Wishing you a day full of warm messages, sweet surprises and good company.",
+                       "Love isn't only for couples — here's to all the people who make your life brighter.",
+                       "May your heart be full today and every day after."],
+    "ramadan": ["May the fasts be easy, the iftars joyful and the nights full of peace.",
+                "Wishing you a month of patience, prayer and quiet gratitude.",
+                "May every iftar bring your family closer and your heart lighter.",
+                "May this Ramadan bring you strength, calm and many blessings."],
+    "eid_ul_fitr": ["After a month of fasting, may your Eid be full of biriyani, laughter and family.",
+                    "May Allah accept your fasts and prayers and fill your home with happiness.",
+                    "Wishing you a sweet Eid with new clothes, warm hugs and long visits.",
+                    "May the joy of Perunnal stay with you long after the celebrations end."],
+    "vishu": ["May the first sight of your Vishukkani bring a year of plenty and good fortune.",
+              "Wishing you golden konna flowers, a happy sadya and a generous kaineettam.",
+              "May this Vishu bring new beginnings, good harvests and peace at home.",
+              "Here's to a bright new year for you and your family — Vishu ashamsakal!"],
+    "easter": ["May the joy of the risen Christ fill your heart and home with hope.",
+               "Wishing you a peaceful Easter with family, good food and new beginnings.",
+               "May Easter bring light after every dark day and hope for every tomorrow.",
+               "Here's to new life, new hope and a happy Easter Sunday with your loved ones."],
+    "eid_al_adha": ["May the spirit of sacrifice and sharing bring you peace and blessings this Bakrid.",
+                    "Wishing you a blessed Eid al-Adha with family, prayers and a full table.",
+                    "May Allah accept your prayers and reward your kindness many times over.",
+                    "May this Bakrid bring your family closer and your home more joy."],
+    "independence_day": ["Grateful for the freedom we enjoy and for everyone who fought for it.",
+                         "May we always value our freedom and use it to make life better for others.",
+                         "Here's to a free, proud and united India — and to you for being part of it.",
+                         "Wishing you a happy Independence Day full of pride and hope."],
+    "onam": ["May Maveli visit your home with prosperity, and may your sadya be the best one yet.",
+             "Wishing you a bright pookkalam, a full sadya and lots of family time this Onam.",
+             "May this Onam bring the equality and happiness of Maveli's land to your home.",
+             "Here's to payasam, pookkalam and ponnonam memories with the people you love."],
+    "vijayadashami": ["May Goddess Saraswati bless you with wisdom and every new beginning with success.",
+                      "Wishing you a happy Vidyarambham — may today start something wonderful for you.",
+                      "May good always win over evil, in the world and in our own hearts.",
+                      "May the light of Navaratri guide every step you take this year."],
+    "diwali": ["May the lights of Diwali fill your home with happiness and your year with success.",
+               "Wishing you a bright Diwali full of sweets, family and joyful moments.",
+               "May every diya you light today brighten the days ahead.",
+               "Here's to light over darkness and hope over worry — Happy Diwali."],
+    "kerala_piravi": ["Happy birthday to our Kerala — proud of our land, our language and our people.",
+                      "May God's Own Country stay green, kind and full of good people like you.",
+                      "Wishing you a proud Kerala Piravi with family, good food and Malayalam songs.",
+                      "Here's to our backwaters, hills and the warmth that makes Kerala home."],
+    "christmas": ["May the peace and joy of Christmas fill your home tonight and all year.",
+                  "Wishing you carols, cake and a cosy Christmas with the people you love.",
+                  "May the star of Christmas guide you to a happy and peaceful new year.",
+                  "Here's to giving, sharing and a warm Christmas full of love."],
+    "annual_function": ["Thank you for being part of our story — today we celebrate you as much as DQD.",
+                        "May this fest be full of fun, laughter and new memories with the team.",
+                        "Here's to how far we've come together, and to everything still ahead.",
+                        "Wishing you a great fest day — you helped build everything we're celebrating."],
+}
+
+FESTIVAL_QUOTES = {
+    "new_year": [("And now we welcome the new year, full of things that have never been.", "Rainer Maria Rilke"),
+                 ("Tomorrow is the first blank page of a 365-page book. Write a good one.", "Brad Paisley"),
+                 ("Well begun is half done.", "Aristotle")],
+    "republic_day": [("Constitution is not a mere lawyers' document; it is a vehicle of life, and its spirit is always the spirit of age.", "B. R. Ambedkar"),
+                     ("Together, we can move even a mountain.", "Malayalam proverb"),
+                     ("Excellence is a continuous process and not an accident.", "A. P. J. Abdul Kalam")],
+    "valentines_day": [("Where there is love there is life.", "Mahatma Gandhi"),
+                       ("Let us always meet each other with a smile, for the smile is the beginning of love.", "Mother Teresa"),
+                       ("Love is composed of a single soul inhabiting two bodies.", "Aristotle")],
+    "ramadan": [("The best of you are those who are best to their families.", "Prophet Muhammad"),
+                ("Patience is the key to relief.", "Arabic proverb"),
+                ("Gratitude turns what we have into enough.", "Proverb")],
+    "eid_ul_fitr": [("The best of people are those who bring the most benefit to others.", "Prophet Muhammad"),
+                    ("Gratitude turns what we have into enough.", "Proverb"),
+                    ("Where there is love there is life.", "Mahatma Gandhi")],
+    "vishu": [("Well begun is half done.", "Aristotle"),
+              ("Every new beginning comes from some other beginning's end.", "Seneca"),
+              ("Gratitude turns what we have into enough.", "Proverb")],
+    "easter": [("He is not here; he has risen.", "Luke 24:6"),
+               ("Easter says you can put truth in a grave, but it won't stay there.", "Clarence W. Hall"),
+               ("Do small things with great love.", "Mother Teresa")],
+    "eid_al_adha": [("Whoever is not grateful to people is not grateful to God.", "Prophet Muhammad"),
+                    ("The best way to find yourself is to lose yourself in the service of others.", "Mahatma Gandhi"),
+                    ("Gratitude turns what we have into enough.", "Proverb")],
+    "independence_day": [("At the stroke of the midnight hour, when the world sleeps, India will awake to life and freedom.", "Jawaharlal Nehru"),
+                         ("Arise, awake, and stop not till the goal is reached.", "Swami Vivekananda"),
+                         ("Dream, dream, dream. Dreams transform into thoughts and thoughts result in action.", "A. P. J. Abdul Kalam")],
+    "onam": [("When Maveli ruled the land, all the people were equal.", "Onam folk song"),
+             ("Sell even your land, but celebrate Onam with a feast.", "Malayalam proverb"),
+             ("Together, we can move even a mountain.", "Malayalam proverb")],
+    "vijayadashami": [("Be enlightened through education, strong through unity.", "Sree Narayana Guru"),
+                      ("Education is the most powerful weapon which you can use to change the world.", "Nelson Mandela"),
+                      ("Arise, awake, and stop not till the goal is reached.", "Swami Vivekananda")],
+    "diwali": [("Darkness cannot drive out darkness; only light can do that.", "Martin Luther King Jr."),
+               ("Thousands of candles can be lit from a single candle, and the life of the candle will not be shortened.", "Buddhist saying"),
+               ("Happiness is a direction, not a place.", "Sydney J. Harris")],
+    "kerala_piravi": [("One caste, one religion, one God for humankind.", "Sree Narayana Guru"),
+                      ("Together, we can move even a mountain.", "Malayalam proverb"),
+                      ("A full pot never spills — the wise stay humble.", "Malayalam proverb")],
+    "christmas": [("Glory to God in the highest, and on earth peace, good will toward men.", "Luke 2:14"),
+                  ("Peace on earth will come to stay, when we live Christmas every day.", "Helen Steiner Rice"),
+                  ("Do small things with great love.", "Mother Teresa")],
+    "annual_function": [("Alone we can do so little; together we can do so much.", "Helen Keller"),
+                        ("Coming together is a beginning, staying together is progress, and working together is success.", "Henry Ford"),
+                        ("Together, we can move even a mountain.", "Malayalam proverb")],
+}
+
 # Players: one message per festival (same for everyone), Malayalam slang + a nudge to book.
 CUSTOMER_COPY = {
+    "valentines_day": ("Player 2 has entered the game 💖",
+                       "Dinner date classic aanu — pakshe co-op date aanu ippo trend! Ningalude favourite person-ine kootti DQD-il vaa: "
+                       "racing sim-il oru friendly race, PS5-il oru team-up, illengil oru pool challenge — tholkkunnavar dessert vaangikkanam. "
+                       "Couples-um best friends-um ellarum welcome. Slot munkoottí book cheyyu, evening slots pettennu theerum!"),
+    "vijayadashami": ("Harisree kurichu, ini puthiya high score! 📚",
+                      "Navaratri-yude ombathu raathrikalum kazhinju, Vijayadashami — ellam puthiyathayi thudangan pattiya divasam! "
+                      "Pooja holidays-il books-inu oru break kodukku, squad-ine kootti DQD-il vaa. Puthiya game padikkam, "
+                      "pazhaya record thakarkkam — slot ippo thanne book cheyyu!"),
     "onam": ("Sadya kazhinjo? Ini ponnonam game night! 🌸",
              "Pookkalam ready, payasam ready — ini squad-um ready aakkanam! Onam holidays-il friends-ine vilichu oru adipoli session plan cheyyu. "
              "PS5, racing sim, pool — ellam ready. Scene contra aakkanda, slot munkoottí book cheyyu, machane!"),
@@ -135,7 +292,7 @@ CUSTOMER_COPY = {
                      "Long weekend-il veetil bore adikkano? DQD-il vaa — slot book cheyyu, fun guaranteed."),
     "kerala_piravi": ("Nammude Keralam, nammude game zone! 🌴",
                       "Kerala Piravi-kku oru local adipoli celebration — friends-ine kootti DQD-il vaa. Slot book cheyyu, machane!"),
-    "ramadan": ("Ramadan Kareem 🌙",
+    "ramadan": ("Nombu thurannittu oru chill evening? 🌙",
                 "Nombu thurannittu oru relaxed evening venel DQD open aanu. Late night slots book cheyyam — pwoli vibe guaranteed."),
     "annual_function": ("DQD Fest is here! 🎉",
                         "Nammude fest aanu — special events, fun, prizes! Slot book cheyyu, gang-ine kootti vaa!"),
@@ -143,9 +300,14 @@ CUSTOMER_COPY = {
 DEFAULT_COPY = ("Festival vibes at DQD ✨", "Holiday aanu — squad-ine vilichu oru adipoli session book cheyyu!")
 
 
+def _lists(season):
+    return FESTIVAL_WISHES.get(season, STAFF_WISHES), FESTIVAL_QUOTES.get(season, QUOTES)
+
+
 def _pick_pairs(season, year, n):
-    """n distinct (wish, quote) index pairs, shuffled the same way for this festival/year."""
-    pairs = [(w, q) for w in range(len(STAFF_WISHES)) for q in range(len(QUOTES))]
+    """n (wish, quote) index pairs for this festival, distinct while they last, shuffled the same way for this festival/year."""
+    wishes, quotes = _lists(season)
+    pairs = [(w, q) for w in range(len(wishes)) for q in range(len(quotes))]
     rng = random.Random(int(hashlib.sha1(f"{season}-{year}".encode()).hexdigest()[:8], 16))
     rng.shuffle(pairs)
     # spread them so neighbours don't share a wish or a quote when possible
@@ -153,33 +315,37 @@ def _pick_pairs(season, year, n):
     for p in pairs:
         if len(out) >= n:
             break
-        if (p[0] in used_w or p[1] in used_q) and len(used_w) < len(STAFF_WISHES) and len(used_q) < len(QUOTES):
+        if (p[0] in used_w or p[1] in used_q) and len(used_w) < len(wishes) and len(used_q) < len(quotes):
             continue
         out.append(p); used_w.add(p[0]); used_q.add(p[1])
-    for p in pairs:  # top up if we ran out of fresh wishes/quotes
+    for p in pairs:  # top up with the remaining pairs
         if len(out) >= n:
             break
         if p not in out:
             out.append(p)
+    while len(out) < n:  # more people than pairs: start again from the top
+        out.append(out[len(out) % len(pairs)])
     return out
 
 
 def staff_message(season, year, index):
     title, title_ml, emoji = TITLES.get(season, ("Season's greetings", "ആശംസകൾ", "✨"))
+    wishes, quotes = _lists(season)
     w, q = _pick_pairs(season, year, index + 1)[index]
     lines = FESTIVAL_LINES.get(season, ["Wishing you joy and peace this festive season."])
     return {
         "title": title, "title_ml": title_ml, "emoji": emoji,
         "festival_line": lines[index % len(lines)],
         "festival_line_ml": lines[1] if len(lines) > 1 and index % len(lines) == 0 else "",
-        "wish": STAFF_WISHES[w], "quote": QUOTES[q][0], "quote_by": QUOTES[q][1], "key": f"w{w}-q{q}",
+        "wish": wishes[w], "quote": quotes[q][0], "quote_by": quotes[q][1], "key": f"w{w}-q{q}",
+        "theme": theme(season),
     }
 
 
 def customer_message(season):
     title, title_ml, emoji = TITLES.get(season, ("Season's greetings", "ആശംസകൾ", "✨"))
     head, body = CUSTOMER_COPY.get(season, DEFAULT_COPY)
-    return {"title": title, "title_ml": title_ml, "emoji": emoji, "headline": head, "body": body}
+    return {"title": title, "title_ml": title_ml, "emoji": emoji, "headline": head, "body": body, "theme": theme(season)}
 
 
 def staff_recipients():
@@ -229,8 +395,7 @@ def send_season_greetings(season, year=None, *, staff=True, customers=True, dry_
             if not _log(season, year, u, "staff", msg["key"]):
                 out["skipped"] += 1
                 continue
-            ok = emails.send("season_staff", u.email, f"{msg['title']}, {u.first_name or u.full_name}! {msg['emoji']} — {msg['title_ml']}",
-                             {"name": u.first_name or u.full_name, **msg})
+            ok = emails.send("season_staff", u.email, msg["title"], {"name": emails.friendly_name(u), **msg})
             if not ok:  # email limit reached — let a later run try this person again
                 SeasonGreeting.objects.filter(season=season, year=year, user=u).delete()
                 out["skipped"] += 1
@@ -248,7 +413,7 @@ def send_season_greetings(season, year=None, *, staff=True, customers=True, dry_
             from hub.services import broadcasts
 
             broadcasts.deliver_to(
-                fresh, subject=f"{msg['headline']}", message=f"{msg['title']}! {msg['title_ml']}\n\n{msg['body']}",
+                fresh, subject=msg["title"], message=f"{msg['title']}! {msg['title_ml']}\n\n{msg['body']}",
                 link=f"{settings.FRONTEND_URL}/games", template="season_customer", context=msg, source="season",
                 audience={"season": season, "completed_within_days": CUSTOMER_WINDOW_DAYS})
         out["customers"] = len(fresh)

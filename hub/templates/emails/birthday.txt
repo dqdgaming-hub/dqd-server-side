@@ -1,0 +1,11 @@
+{% autoescape off %}Happy Birthday{% if name %}, {{ name }}{% endif %}!
+{{ tagline|default:headline }}
+
+{% if name %}Dear {{ name }},{% else %}Hello,{% endif %}
+
+{% for p in paragraphs %}{{ p }}
+
+{% endfor %}{{ closer }}
+
+With love,
+{{ sign_off }}{% endautoescape %}

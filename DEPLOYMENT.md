@@ -216,6 +216,8 @@ source ~/.bashrc
 | `FIREWALL_*` | Built-in firewall: on/off, requests per minute per IP, strikes before a ban, ban minutes, trusted IPs |
 | `GOOGLE_CLIENT_ID` | Google sign-in (add your domain to the OAuth client's *Authorized JavaScript origins*) |
 | `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID`, `GOOGLE_MAPS_QUERY` | Optional live Google reviews — see *Google reviews* in section 5 |
+| `FESTIVAL_FROM_EMAIL`, `REPLY_TO_EMAIL` | Optional. Sender for festival and birthday wishes (e.g. `Team DQD <hello@dqdgaming.com>`) and the Reply-To for them. Use a real mailbox people can reply to: personal-looking mail from a no-reply address is more likely to land in Gmail Promotions. Empty = `DEFAULT_FROM_EMAIL`, no Reply-To. |
+| `CALENDARIFIC_API_KEY` | Optional. On 1 Jan and 1 Jun the server compares its festival dates with [Calendarific](https://calendarific.com) (India, Kerala) and shows any difference in Settings → Season mode. It never changes a date by itself; dates always come from the built-in calendar maths. |
 | `WHATSAPP_NUMBER`, `VENUE_*`, `LOYALTY_POINTS_PER_HOUR` | Venue details |
 
 Frontend: `frontend/.env` (`VITE_API_URL=http://localhost:8000/api`) and `frontend/.env.production`

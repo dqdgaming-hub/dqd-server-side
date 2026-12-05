@@ -18,7 +18,8 @@ router.register("finance", admin.FinanceViewSet, basename="admin-finance")
 for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.google_login, "auth"), (auth.signup_start, "otp"),
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
-                    (public.quote_view, "booking"), (public.feedback, "lead")]:
+                    (public.quote_view, "booking"), (public.feedback, "lead"),
+                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth")]:
     view.cls.throttle_scope = scope
 
 urlpatterns = [
@@ -57,6 +58,8 @@ urlpatterns = [
     path("auth/me", auth.me),
     path("auth/me/avatar", auth.avatar),
     path("auth/me/password", auth.change_password),
+    path("auth/me/email", auth.email_change_start),
+    path("auth/me/email/verify", auth.email_change_verify),
     # member
     path("me/bookings", member.my_bookings),
     path("me/bookings/<str:code>/cancel", member.cancel_booking),
@@ -92,6 +95,8 @@ urlpatterns = [
     path("admin/broadcasts/<uuid:pk>/attachment", admin.broadcast_attachment),
     path("admin/broadcasts/<uuid:pk>/retry", admin.broadcast_retry),
     path("admin/season-greetings", admin.season_greetings_now),
+    path("admin/season-greetings/counts", admin.season_greetings_counts),
+    path("admin/season-dates/verify", admin.season_dates_verify),
     path("admin/logs", admin.logs),
     path("admin/finance-summary", admin.finance_summary),
     path("admin/backups", admin.backups),

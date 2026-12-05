@@ -390,6 +390,14 @@ class FinanceSerializer(PublicId, AuditMixin, serializers.ModelSerializer):
         model = m.FinanceEntry
         fields = ["id", "date", "kind", "category", "title", "amount", "note", "created_at", "updated_at"]
 
+    def validate_category(self, v):
+        """Typed categories: tidy spaces, and reuse the existing spelling ("rent" → "Rent") so one category stays one."""
+        v = " ".join((v or "").split())[:60]
+        if not v:
+            return v
+        same = m.FinanceEntry.objects.filter(category__iexact=v).values_list("category", flat=True).first()
+        return same or v[:1].upper() + v[1:]
+
 
 class BackupRecordSerializer(PublicId, serializers.ModelSerializer):
     has_file = serializers.SerializerMethodField()

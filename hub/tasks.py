@@ -69,9 +69,7 @@ def season_check_task():
     st = SiteSetting.get()
     cur = seasons.current(st)
     key = cur["key"] if cur else ""
-    # On the festival day itself: greet the team, then recent players (idempotent — safe to run again).
-    if cur and cur.get("mode") == "auto" and cur.get("days_left") == 0 and not cur.get("running"):
-        season_greetings_task.delay(key, timezone.localdate().year)
+    festival_greetings_today_task.delay()  # on a festival day: greet the team, then recent players
     if key == st.active_season:
         return key or "none"
     previous = st.active_season
@@ -84,6 +82,14 @@ def season_check_task():
         emails.send("season", to, f"Season mode: {name} {'is live' if cur else 'has ended'}",
                     {"season": cur, "ended": not cur, "name": name, "date": timezone.localdate()})
     return key or "none"
+
+
+@shared_task
+def festival_check_task():
+    """1 Jan and 1 Jun: compare the built-in festival dates with Calendarific (this year and next)."""
+    from hub.services import festival_check
+
+    return festival_check.run()
 
 
 @shared_task
@@ -131,6 +137,17 @@ def broadcast_emails_task(broadcast_uid):
     from hub.services import broadcasts
 
     return broadcasts.send_emails(broadcast_uid)
+
+
+@shared_task
+def festival_greetings_today_task():
+    """12:05 AM (with the season check) and again at 10:05 AM as a catch-up: send the greetings for every festival
+    whose day is today. Idempotent — anyone already greeted is skipped, so the second run only sends what was missed
+    (server restarting at midnight, email limit reached…)."""
+    from hub.services import seasons
+
+    year = timezone.localdate().year
+    return {key: season_greetings_task(key, year) for key in seasons.festivals_on()}
 
 
 @shared_task

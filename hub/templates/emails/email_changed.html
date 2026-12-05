@@ -1,0 +1,11 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">Your email address was changed</h1>
+<p style="margin:0 0 16px;color:#c4cad5;font-size:15px;line-height:1.6;">Hi{% if name %} {{ name }}{% endif %}, the email on your {{ venue }} account was just changed. From now on, sign-in codes, tickets and messages go to the new address.</p>
+<div style="margin:0 0 18px;padding:16px 18px;border-radius:14px;background:#1b1e26;border:1px solid #262a35;">
+  <div style="color:#8a94a6;font-size:12px;letter-spacing:.12em;text-transform:uppercase;">Old email</div>
+  <div style="color:#fff;font-size:16px;font-weight:600;margin:2px 0 10px;">{{ old_email }}</div>
+  <div style="color:#8a94a6;font-size:12px;letter-spacing:.12em;text-transform:uppercase;">New email</div>
+  <div style="color:#29AAE4;font-size:16px;font-weight:700;margin-top:2px;">{{ new_email }}</div>
+</div>
+<p style="margin:0;color:#8a94a6;font-size:12.5px;">Didn't do this? Reply to this email or call us at {{ venue_phone }} right away and we'll lock the account.</p>
+{% endblock %}

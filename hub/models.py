@@ -43,8 +43,8 @@ STAFF_PERMISSIONS = [
     ("scanner", "Ticket scanner", "Overview", "Scan e-tickets and check players in"),
     ("live", "Live café", "Overview", "Update station status on the live floor"),
     ("leads", "WhatsApp bookings", "Overview", "Confirm or reject bookings that came in on WhatsApp"),
-    ("games", "Games", "Catalogue", "Add and edit games and hourly rates"),
     ("screens", "Screens & spaces", "Catalogue", "Add and edit screens, seating and private spaces"),
+    ("games", "Games", "Catalogue", "Add and edit games and hourly rates"),
     ("events", "Events", "Catalogue", "Add and edit events"),
     ("combos", "Combo packs", "Catalogue", "Add and edit combo packs"),
     ("happy_hours", "Happy hours", "Catalogue", "Add and edit happy-hour discounts"),
@@ -52,11 +52,11 @@ STAFF_PERMISSIONS = [
     ("users", "Customers", "People", "View, add, suspend and reset customer accounts"),
     ("loyalty", "Loyalty points", "People", "Add or redeem points and send points messages"),
     ("birthdays", "Birthdays", "People", "Birthday list, wishes and the birthday treat"),
-    ("visitors", "Website visitors", "People", "Website visitors, devices and who is online"),
     ("mail", "Mail", "Messages", "Read, reply to and send email from the shared inbox"),
     ("notify", "Notifications & emails", "Messages", "Send notifications and bulk emails to players"),
     ("feedback", "Feedback & reviews", "Messages", "Read and manage feedback"),
     ("finance", "Revenue & expenses", "Business", "Revenue reports and expense entries"),
+    ("visitors", "Website visitors", "System", "Website visitors, devices and who is online"),
     ("logs", "Activity logs", "System", "See everything signed-in users and visitors did"),
     ("vitals", "Vitals", "System", "Server health and performance"),
     ("backups", "Backups", "System", "Create and download backups"),
@@ -181,6 +181,7 @@ class OTP(TimeStamped):
         SIGNUP = "signup"
         RESET = "reset"
         LOGIN = "login"  # second step for staff / admin sign-in
+        EMAIL = "email"  # confirm a new email address (profile → change email)
 
     purpose = models.CharField(max_length=20, choices=Purpose.choices)
     target = models.CharField(max_length=254, db_index=True)
@@ -643,6 +644,8 @@ class SiteSetting(models.Model):
     stats_base_bookings = models.PositiveIntegerField(default=0, help_text="Bookings before this website")
     stats_base_customers = models.PositiveIntegerField(default=0, help_text="Happy customers before this website")
     active_season = models.CharField(max_length=30, blank=True, help_text="Last season seen by the daily season check")
+    festival_check = models.JSONField(default=dict, blank=True,
+                                      help_text="Last Calendarific comparison: {checked_at, years, results: {year: {key: {ours, api, match}}}, error}")
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
