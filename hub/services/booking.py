@@ -1,4 +1,5 @@
 """Availability, pricing and booking creation — shared by guests, users and admins."""
+import math
 from datetime import datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -35,7 +36,7 @@ def get_item(kind, item_id, *, include_suspended=False):
     if not include_suspended:
         qs = qs.filter(status="active")
     if kind == "game":
-        qs = qs.prefetch_related("hour_rates")
+        qs = qs.prefetch_related("hour_rates", "duration_prices")
     try:
         return qs.get(uid=item_id)  # public UUID
     except (model.DoesNotExist, ValueError, TypeError, DjangoValidationError):
@@ -65,13 +66,35 @@ def happy_discount(game, day, hour_start, happy_hours=None):
 
 
 # ─────────────────────── pricing ───────────────────────
+def duration_label(hours):
+    """0.5 -> "30 min", 1 -> "1 hr", 1.5 -> "1 hr 30 min", 2 -> "2 hrs"."""
+    minutes = round(float(hours) * 60)
+    h, mins = divmod(minutes, 60)
+    parts = ([f"{h} hr{'s' if h > 1 and not mins else ''}"] if h else []) + ([f"{mins} min"] if mins else [])
+    return " ".join(parts) or "0 min"
+
+
 def quote(kind, item, day, start, hours, players):
     """Returns dict(subtotal, discount, total, lines)."""
     lines, subtotal, discount = [], Decimal(0), Decimal(0)
-    if kind == "game":
+    per_player = item.price_for_minutes(round(float(hours) * 60)) if kind == "game" else None
+    if per_player is not None:
+        # duration price (per player for the whole session); a happy hour at the start time takes its % off
+        begin = aware(day, start)
+        end = begin + timedelta(hours=float(hours))
+        rate = money(per_player)
+        subtotal = rate * players
+        hh = happy_discount(item, day, timezone.localtime(begin).time())
+        discount = money(subtotal * hh.discount_percent / 100) if hh else Decimal(0)
+        lines.append({
+            "label": f"{duration_label(hours)} · {timezone.localtime(begin):%H:%M}–{timezone.localtime(end):%H:%M}",
+            "rate": str(rate), "players": players, "amount": str(money(subtotal)),
+            "discount": str(discount), "happy_hour": hh.title if hh else None, "duration": duration_label(hours),
+        })
+    elif kind == "game":
         hhs = _active_happy_hours(day)
         cursor = aware(day, start)
-        for _ in range(hours):
+        for _ in range(int(hours)):
             local = timezone.localtime(cursor)
             rate = money(item.rate_for_hour(local.hour))
             amount = rate * players
@@ -88,7 +111,7 @@ def quote(kind, item, day, start, hours, players):
             cursor = nxt
     elif kind == "space":
         rate = money(item.hourly_rate)
-        subtotal = rate * hours
+        subtotal = rate * int(hours)
         lines.append({"label": f"{item.name} × {hours}h (private, up to {item.capacity})", "rate": str(rate),
                       "players": players, "amount": str(money(subtotal)), "discount": "0", "happy_hour": None})
     elif kind == "event":
@@ -175,7 +198,7 @@ def window(kind, item, day, start, hours):
     start_at = aware(day, start)
     if close_h > 24 and start.hour < open_h:
         start_at += timedelta(days=1)  # after-midnight part of the same business day
-    end_at = start_at + timedelta(hours=hours)
+    end_at = start_at + timedelta(hours=float(hours))
     if start_at < day_start + timedelta(hours=open_h) or end_at > day_start + timedelta(hours=close_h):
         raise ValidationError({"time": f"We're open {_fmt_hour(open_h)} to {_fmt_hour(close_h)}."})
     return start_at, end_at
@@ -195,8 +218,11 @@ def validate_request(kind, item, day, start, hours, players, *, staff=False):
     if players > BOOKING_MAX_PLAYERS:
         raise ValidationError({"players": f"Up to {BOOKING_MAX_PLAYERS} players per booking — make a second booking for bigger groups."})
     if kind in ("game", "space"):
-        if not (1 <= hours <= settings.BOOKING_MAX_HOURS):
-            raise ValidationError({"hours": f"Book between 1 and {settings.BOOKING_MAX_HOURS} hours."})
+        hours = float(hours)
+        if not (0.5 <= hours <= settings.BOOKING_MAX_HOURS) or (hours * 2) != int(hours * 2):
+            raise ValidationError({"hours": f"Book from 30 minutes up to {settings.BOOKING_MAX_HOURS} hours, in half hours."})
+        if hours != int(hours) and (kind == "space" or item.price_for_minutes(round(hours * 60)) is None):
+            raise ValidationError({"hours": "This one is booked by the hour. Pick a whole number of hours."})
     if kind == "combo" and players > min(item.max_players, BOOKING_MAX_PLAYERS):
         raise ValidationError({"players": f"This pack is for up to {min(item.max_players, BOOKING_MAX_PLAYERS)} players."})
     if kind == "event":
@@ -229,9 +255,9 @@ def day_slots(kind, item, day, hours, players):
     hhs = _active_happy_hours(day) if kind == "game" else []
     shut = closed_today(day)
     slots = []
-    for h in range(open_h, close_h - hours + 1):
+    for h in range(open_h, close_h - math.ceil(float(hours)) + 1):
         s = day_start + timedelta(hours=h)
-        e = s + timedelta(hours=hours)
+        e = s + timedelta(hours=float(hours))
         taken = {b["screen_id"] for b in busy if b["start_at"] < e and b["end_at"] > s}
         free = [sc for sc in screens if sc.id not in taken]
         local = timezone.localtime(s)
@@ -266,7 +292,7 @@ def create_booking(*, kind, item, day, start, hours, players, player_list, user=
             screen = free[0]
         else:
             raise ValidationError({"time": "This slot is fully booked. Try another time."})
-    hours_real = round((end_at - start_at) / timedelta(hours=1))
+    hours_real = round((end_at - start_at) / timedelta(minutes=30)) / 2
     q = quote(kind, item, timezone.localtime(start_at).date(), timezone.localtime(start_at).time(), hours_real, players)
     q = birthday_offer.apply(q, user, timezone.localtime(start_at).date())
     guest = guest or {}

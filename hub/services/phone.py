@@ -42,6 +42,8 @@ def booking_whatsapp_text(b):
     start, end = timezone.localtime(b.start_at), timezone.localtime(b.end_at)
     label = {"game": "Game", "event": "Event", "combo": "Combo pack", "space": "Private screening space"}.get(b.kind, "Booking")
     ticket_ready = b.status in (S.APPROVED, S.CHECKED_IN, S.COMPLETED)
+    from hub.services.booking import duration_label
+
     lines = [
         f"Hi {b.customer_name}! 🎮",
         f"Your booking at {settings.VENUE_NAME} is {'confirmed ✅' if ticket_ready else 'received — we will confirm it shortly'}.",
@@ -53,7 +55,7 @@ def booking_whatsapp_text(b):
         lines.append(f"*Screen:* {b.screen.name}")
     lines += [
         f"*Date:* {start:%a, %d %b %Y}",
-        f"*Time:* {start:%I:%M %p} – {end:%I:%M %p} ({b.hours} hr{'s' if b.hours != 1 else ''})",
+        f"*Time:* {start:%I:%M %p} – {end:%I:%M %p} ({duration_label(b.hours)})",
         f"*Players:* {b.players}",
         f"*Total:* ₹{b.total:,.2f} ({'paid' if b.payment_status == 'paid' else 'pay at the venue'})",
     ]

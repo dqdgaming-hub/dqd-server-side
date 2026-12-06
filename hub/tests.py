@@ -4,6 +4,7 @@ Covers health, auth (OTP signup, lockouts, OTP timeout), roles & permissions, bo
 loyalty earning/claiming/refunds, WhatsApp lead confirmation, feedback, seasons and encrypted backups.
 """
 from datetime import date, time, timedelta
+from decimal import Decimal
 from io import BytesIO
 
 from django.core import mail
@@ -14,7 +15,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from hub.models import OTP, Booking, ComboPack, Feedback, Game, GameCategory, GuestLead, Screen, SiteSetting, StoredFile, User
+from hub.models import OTP, ActivityLog, Booking, GameDurationPrice, ComboPack, Feedback, Game, GameCategory, GuestLead, Screen, SiteSetting, StoredFile, User
 from hub.services import seasons
 from hub.services.tickets import ticket_token
 
@@ -198,6 +199,33 @@ class AuthTests(Base):
         self.assertEqual(self.client.get("/api/admin/staff", **desk).status_code, 403)
         self.assertEqual(self.client.get("/api/admin/bookings", **self.login("player@dqd.test")).status_code, 403)
 
+    def test_super_admin_promotes_and_demotes_staff(self):
+        desk = User.objects.create_user("desk2@dqd.test", self.password, role="admin", permissions=["bookings"], is_verified=True)
+        sa = self.login("boss@dqd.test")
+        base = f"/api/admin/staff/{desk.pk}"
+        self.assertEqual(self.post(f"{base}/role", {"role": "owner"}, **sa).status_code, 400)
+        r = self.post(f"{base}/role", {"role": "super_admin"}, **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        desk.refresh_from_db()
+        self.assertTrue(desk.is_super_admin)
+        self.assertIn(str(desk.pk), [u["id"] for u in self.client.get("/api/admin/staff", **sa).json()])  # still listed
+        # another super admin can't be suspended, edited or deleted until demoted; nobody can change their own role
+        self.assertEqual(self.post(f"{base}/toggle", **sa).status_code, 400)
+        self.assertEqual(self.client.delete(base, **sa).status_code, 400)
+        self.assertEqual(self.post(f"/api/admin/staff/{self.boss.pk}/role", {"role": "admin"}, **sa).status_code, 400)
+        r = self.post(f"{base}/role", {"role": "admin"}, **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        desk.refresh_from_db()
+        self.assertEqual((desk.role, desk.permissions), ("admin", ["bookings"]))  # section permissions kept
+        self.assertTrue(ActivityLog.objects.filter(action="staff_demoted_to_staff").exists())
+        # a suspended staff member can't be promoted; a demoted one can't use the staff page
+        desk.status = "suspended"
+        desk.save()
+        self.assertEqual(self.post(f"{base}/role", {"role": "super_admin"}, **sa).status_code, 400)
+        desk.status = "active"
+        desk.save()
+        self.assertEqual(self.client.get("/api/admin/staff", **self.login("desk2@dqd.test")).status_code, 403)
+
 
 class BookingTests(Base):
     def test_capacity_and_ticket(self):
@@ -211,6 +239,93 @@ class BookingTests(Base):
         r = self.post("/api/admin/scan", {"token": ticket_token(b)}, **sa)
         self.assertEqual(r.json()["booking"]["code"], b.code)
         self.assertEqual(self.client.get(f"/api/tickets/{b.code}.pdf", **auth)["Content-Type"], "application/pdf")
+
+
+    def test_admin_edits_end_time_and_amount_paid(self):
+        auth = self.login("player@dqd.test")
+        first = self.book(auth, hour=16).json()["code"]
+        second = self.book(auth, hour=18).json()["code"]
+        sa = self.login("boss@dqd.test")
+        url = f"/api/admin/bookings/{first}"
+        b1 = Booking.objects.get(code=first)
+        # stay longer: 16:00 -> 17:30
+        r = self.client.patch(url, {"end_time": "17:30"}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        b1.refresh_from_db()
+        self.assertEqual(timezone.localtime(b1.end_at).strftime("%H:%M"), "17:30")
+        # running into the next booking on the same screen is refused
+        b2 = Booking.objects.get(code=second)
+        b2.screen = b1.screen
+        b2.save()
+        r = self.client.patch(url, {"end_time": "18:30"}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("end_time", r.json()["errors"])
+        # amount paid: only once paid, defaults to the total, then editable
+        self.assertEqual(self.client.patch(url, {"amount_paid": "300"}, content_type="application/json", **sa).status_code, 400)
+        r = self.post(f"{url}/paid", {"method": "upi"}, **sa)
+        self.assertEqual(r.json()["amount_paid"], r.json()["total"])
+        r = self.post(f"{url}/paid", {"method": "cash", "amount": "450"}, **sa)
+        self.assertEqual(r.json()["amount_paid"], "450.00")
+        self.assertEqual(self.client.patch(url, {"amount_paid": "-5"}, content_type="application/json", **sa).status_code, 400)
+        r = self.client.patch(url, {"amount_paid": "500"}, content_type="application/json", **sa)
+        self.assertEqual(r.json()["amount_paid"], "500.00")
+        self.assertEqual(Decimal(str(self.client.get(f"/api/admin/finance-summary?from={self.day}&to={self.day}", **sa).json()["booking_revenue"])), Decimal("500"))
+        self.assertIsNone(self.post(f"{url}/unpaid", **sa).json()["amount_paid"])
+
+
+class DurationPriceTests(Base):
+    def setUp(self):
+        super().setUp()
+        for minutes, price in ((30, 60), (60, 100), (120, 160)):
+            GameDurationPrice.objects.create(game=self.game, minutes=minutes, price=price)
+
+    def quote(self, hours, players=2, hour=16):
+        return self.post("/api/quote", {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": f"{hour}:00",
+                                        "hours": hours, "players": players})
+
+    def test_prices_by_length_times_players(self):
+        self.assertEqual(self.game.price_for_minutes(120), 160)  # exact match
+        self.assertEqual(self.game.price_for_minutes(180), 260)  # 2 hr + 1 hr beats three 1 hr (300)
+        self.assertEqual(self.game.price_for_minutes(90), 160)   # 1 hr + 30 min
+        r = self.quote(2, players=3)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["total"], 480)  # 160 per player x 3
+        r = self.quote("0.5", players=2)
+        self.assertEqual((r.status_code, r.json()["total"]), (200, 120))
+
+    def test_half_hour_booking_and_whole_hours_without_prices(self):
+        auth = self.login("player@dqd.test")
+        r = self.post("/api/me/bookings", {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "16:00",
+                                           "hours": "0.5", "players": 1}, **auth)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get(code=r.json()["code"])
+        self.assertEqual((b.hours, b.total), (0.5, 60))
+        GameDurationPrice.objects.all().delete()
+        self.assertEqual(self.quote("0.5").status_code, 400)  # per-hour games take whole hours only
+        self.assertEqual(self.quote(1).json()["total"], 200)
+
+    def test_staff_can_lower_the_final_price_only(self):
+        sa = self.login("boss@dqd.test")
+        body = {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "16:00", "hours": 1, "players": 2,
+                "guest_name": "Walk In", "guest_phone": "9000000055"}
+        r = self.post("/api/admin/bookings", {**body, "final_total": "250"}, **sa)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("final_total", r.json()["errors"])
+        self.assertFalse(Booking.objects.exists())  # nothing created when the price is refused
+        r = self.post("/api/admin/bookings", {**body, "final_total": "150"}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get(code=r.json()["code"])
+        self.assertEqual((b.subtotal, b.discount, b.total), (200, 50, 150))
+        self.assertTrue(b.price_breakdown[-1]["staff"])
+
+    def test_game_form_saves_duration_prices(self):
+        sa = self.login("boss@dqd.test")
+        url = f"/api/admin/games/{self.game.uid}"
+        r = self.client.patch(url, {"duration_prices": [{"minutes": 30, "price": 70}, {"minutes": 60, "price": 110}]}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([(p["minutes"], p["price"]) for p in r.json()["duration_prices"]], [(30, "70.00"), (60, "110.00")])
+        r = self.client.patch(url, {"duration_prices": [{"minutes": 45, "price": 70}]}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 400)
 
 
 class LoyaltyTests(Base):

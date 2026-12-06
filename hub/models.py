@@ -254,6 +254,23 @@ class Game(Publishable):
         override = next((r for r in self.hour_rates.all() if r.hour == hour), None)
         return override.rate if override else self.default_rate
 
+    def price_for_minutes(self, minutes):
+        """Per-player price for a session length from the duration prices (e.g. 30 min ₹60, 1 hr ₹100, 2 hr ₹160).
+
+        An exact match wins. Otherwise the cheapest mix of listed durations that adds up exactly (3 hr = 2 hr + 1 hr).
+        None when the game has no duration prices or nothing adds up, so the per-hour rate applies instead."""
+        tiers = {p.minutes: p.price for p in self.duration_prices.all()}
+        if not tiers or minutes <= 0:
+            return None
+        if minutes in tiers:
+            return tiers[minutes]
+        best = {0: 0}
+        for m in range(30, minutes + 1, 30):
+            options = [best[m - t] + p for t, p in tiers.items() if t <= m and (m - t) in best]
+            if options:
+                best[m] = min(options)
+        return best.get(minutes)
+
 
 class GameHourRate(models.Model):
     """Optional per-hour price override (e.g. cheaper mornings)."""
@@ -266,6 +283,19 @@ class GameHourRate(models.Model):
         db_table = "game_hour_rates"
         unique_together = [("game", "hour")]
         ordering = ["hour"]
+
+
+class GameDurationPrice(models.Model):
+    """Price per player for a session length, e.g. 30 min ₹60, 1 hr ₹100, 2 hr ₹160."""
+
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="duration_prices")
+    minutes = models.PositiveSmallIntegerField(help_text="Session length in minutes (multiples of 30)")
+    price = models.DecimalField(max_digits=9, decimal_places=2, help_text="Price per player for the whole session")
+
+    class Meta:
+        db_table = "game_duration_prices"
+        unique_together = [("game", "minutes")]
+        ordering = ["minutes"]
 
 
 class Screen(TimeStamped):
@@ -417,6 +447,8 @@ class Booking(TimeStamped):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
     payment_status = models.CharField(max_length=20, choices=Payment.choices, default=Payment.UNPAID)
     payment_method = models.CharField(max_length=30, blank=True)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                      help_text="What the customer actually paid, entered by staff (empty = the booking total)")
     source = models.CharField(max_length=20, default="online")  # online | admin
     notes = models.TextField(blank=True)
     admin_note = models.TextField(blank=True)
@@ -460,7 +492,9 @@ class Booking(TimeStamped):
 
     @property
     def hours(self):
-        return max(1, round((self.end_at - self.start_at) / timedelta(hours=1)))
+        """Session length in hours, to the half hour (0.5, 1, 1.5 …); whole numbers come back as int."""
+        h = max(0.5, round((self.end_at - self.start_at) / timedelta(minutes=30)) / 2)
+        return int(h) if h == int(h) else h
 
 
 class BookingPlayer(models.Model):

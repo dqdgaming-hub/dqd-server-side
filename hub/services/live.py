@@ -89,7 +89,7 @@ def _game_info(s, games=None):
     from hub.serializers import file_url
 
     return {"title": g.title.replace("[demo]", "").strip(), "image": file_url(g.image) if g.image_id else None,
-            "category": g.category.name if g.category_id else ""}
+            "category": g.category.name if g.category_id else "", "category_slug": g.category.slug if g.category_id else ""}
 
 
 def public_station(s, cafe=None, games=None):

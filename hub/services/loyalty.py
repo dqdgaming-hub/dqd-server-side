@@ -43,7 +43,7 @@ def attach_user(b):
 
 def points_for(b):
     if b.kind == Booking.Kind.GAME and b.game:
-        return b.game.loyalty_points * b.hours
+        return round(b.game.loyalty_points * b.hours)
     if b.kind == Booking.Kind.COMBO and b.combo:
         return b.combo.loyalty_points
     return 0

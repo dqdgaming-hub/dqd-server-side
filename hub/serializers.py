@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
@@ -138,18 +139,25 @@ class HourRateSerializer(serializers.ModelSerializer):
         fields = ["hour", "rate"]
 
 
+class DurationPriceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = m.GameDurationPrice
+        fields = ["minutes", "price"]
+
+
 class GameSerializer(PublicId, AuditMixin, ImageMixin, serializers.ModelSerializer):
     category = by_uid(m.GameCategory)
     category_name = serializers.CharField(source="category.name", read_only=True)
     category_slug = serializers.CharField(source="category.slug", read_only=True)
     category_icon = serializers.CharField(source="category.icon", read_only=True)
     hour_rates = HourRateSerializer(many=True, read_only=True)
+    duration_prices = DurationPriceSerializer(many=True, read_only=True)
     screens_count = serializers.SerializerMethodField()
 
     class Meta:
         model = m.Game
         fields = ["id", "category", "category_name", "category_slug", "category_icon", "title", "description", "default_rate", "loyalty_points",
-                  "min_players", "max_players", "featured", "status", "image_url", "hour_rates", "screens_count",
+                  "min_players", "max_players", "featured", "status", "image_url", "hour_rates", "duration_prices", "screens_count",
                   "created_at"]
 
     def get_screens_count(self, obj):
@@ -298,7 +306,7 @@ class BookingSerializer(serializers.ModelSerializer):
         fields = ["id", "code", "kind", "item_title", "item_image", "game", "event", "combo", "screen", "screen_name",
                   "user", "customer_name", "customer_email", "customer_phone", "guest_name", "guest_phone",
                   "guest_email", "start_at", "end_at", "hours", "players", "player_list", "subtotal", "discount", "total",
-                  "price_breakdown", "status", "status_label", "payment_status", "payment_method", "source", "notes",
+                  "price_breakdown", "status", "status_label", "payment_status", "payment_method", "amount_paid", "source", "notes",
                   "admin_note", "approved_at", "checked_in_at", "points_awarded", "points_redeemed", "created_at"]
 
     def get_item_image(self, obj):
@@ -311,7 +319,7 @@ class BookingRequestSerializer(serializers.Serializer):
     item_id = serializers.CharField(max_length=64)
     date = serializers.DateField(required=False)
     time = serializers.TimeField(required=False, input_formats=["%H:%M", "%H:%M:%S"])
-    hours = serializers.IntegerField(required=False, default=1, min_value=1, max_value=12)
+    hours = serializers.DecimalField(required=False, default=1, min_value=Decimal("0.5"), max_value=12, max_digits=4, decimal_places=1)
     players = serializers.IntegerField(min_value=1, max_value=100)
     player_list = PlayerSerializer(many=True, required=False)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=500)

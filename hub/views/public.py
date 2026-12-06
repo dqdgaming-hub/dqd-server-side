@@ -62,7 +62,7 @@ def _spaces():
 
 
 def _games():
-    return m.Game.objects.filter(status="active").select_related("category", "image").prefetch_related("hour_rates")
+    return m.Game.objects.filter(status="active").select_related("category", "image").prefetch_related("hour_rates", "duration_prices")
 
 
 def _events_upcoming():
@@ -140,7 +140,12 @@ def slots(request):
     kind = request.query_params.get("kind")
     item = get_item(kind, request.query_params.get("id"))
     players = _int(request.query_params.get("players"), 1, "players")
-    hours = _int(request.query_params.get("hours"), 1, "hours")
+    try:
+        hours = float(request.query_params.get("hours") or 1)
+    except (TypeError, ValueError):
+        raise ValidationError({"hours": "Must be a number."})
+    if not 0.5 <= hours <= 12:
+        raise ValidationError({"hours": "Pick between 30 minutes and 12 hours."})
     try:
         day = Date.fromisoformat(request.query_params.get("date") or timezone.localdate().isoformat())
     except ValueError:
@@ -167,7 +172,7 @@ def quote_view(request):
     else:
         available = bool(free_screens(d["kind"], item, d["players"], start_at, end_at))
     local = timezone.localtime(start_at)
-    q = quote(d["kind"], item, local.date(), local.time(), round((end_at - start_at).total_seconds() / 3600), d["players"])
+    q = quote(d["kind"], item, local.date(), local.time(), round((end_at - start_at).total_seconds() / 1800) / 2, d["players"])
     q = birthday_offer.apply(q, request.user, local.date())
     return Response({"available": available, "start_at": start_at, "end_at": end_at, **q})
 
