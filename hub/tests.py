@@ -17,7 +17,7 @@ from PIL import Image
 
 from hub.models import OTP, ActivityLog, Booking, GameDurationPrice, ComboPack, Feedback, Game, GameCategory, GuestLead, Screen, SiteSetting, StoredFile, User
 from hub.services import seasons
-from hub.services.tickets import ticket_token
+from hub.services.tickets import reviews_qr_url, ticket_token
 
 TEST_SETTINGS = dict(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
@@ -1226,6 +1226,24 @@ class GoogleReviewsTests(TestCase):
             r = self.client.get("/api/reviews")
         self.assertEqual(r.status_code, 200)
         self.assertIsNone(r.json()["google"])  # on-site reviews still show
+
+
+@override_settings(FRONTEND_URL="https://dqdgaming.com")
+class ReviewQrTests(TestCase):
+    def test_public_reviews_qr_and_pdf_download(self):
+        self.assertEqual(reviews_qr_url(), "https://dqdgaming.com/reviews")
+        qr = self.client.get("/api/reviews/qr")
+        self.assertEqual(qr.status_code, 200)
+        self.assertEqual(qr["Content-Type"], "image/png")
+        self.assertTrue(qr.content.startswith(b"\x89PNG"))
+        self.assertIn("max-age=86400", qr["Cache-Control"])
+
+        pdf = self.client.get("/api/reviews/qr.pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
+        self.assertIn('attachment; filename="DQD-reviews-qr.pdf"', pdf["Content-Disposition"])
+        self.assertTrue(ActivityLog.objects.filter(action="reviews_qr_pdf_downloaded", target="reviews-page-qr").exists())
 
 
 

@@ -24,6 +24,7 @@ from hub.services.files import read_file
 from hub.services.logs import log
 from hub.services.net import client_ip, device_info
 from hub.services.phone import normalize_phone, whatsapp_link
+from hub.services.tickets import reviews_qr_pdf, reviews_qr_png
 
 logger = logging.getLogger("hub")
 
@@ -474,6 +475,28 @@ def reviews(request):
             } for f in pub],
         },
     })
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def reviews_qr(request):
+    """Public QR image for the Reviews page; loading it should not create an activity-log entry."""
+    resp = HttpResponse(reviews_qr_png(), content_type="image/png")
+    resp["Cache-Control"] = "public, max-age=86400"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def reviews_qr_pdf_download(request):
+    """Download a print-ready Reviews QR card."""
+    log(request, "reviews_qr_pdf_downloaded", "reviews", "reviews-page-qr")
+    resp = HttpResponse(reviews_qr_pdf(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="DQD-reviews-qr.pdf"'
+    resp["Cache-Control"] = "private, no-store"
+    resp["X-Robots-Tag"] = "noindex"
+    return resp
 
 
 # ───────────── live café (public, read-only) ─────────────

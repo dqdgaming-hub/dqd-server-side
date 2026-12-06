@@ -7,7 +7,7 @@ from django.conf import settings
 from django.core import signing
 from django.utils import timezone
 from reportlab.lib.colors import HexColor
-from reportlab.lib.pagesizes import landscape
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -58,6 +58,15 @@ def qr_png(data, fill="#0B1220", back="#FFFFFF"):
     buf = BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+def reviews_qr_url():
+    """The public page a printed Reviews QR code should open."""
+    return f"{settings.FRONTEND_URL.rstrip('/')}/reviews"
+
+
+def reviews_qr_png():
+    return qr_png(reviews_qr_url())
 
 
 def _round(c, x, y, w, h, r, fill):
@@ -143,6 +152,56 @@ def ticket_pdf(booking) -> bytes:
     c.drawString(34, 24, f"{settings.VENUE_ADDRESS}  •  {settings.VENUE_PHONE}"[:110])
     c.setFillColor(LIME)
     c.drawString(34, 36, "Please call us after booking to confirm your slot. Payment is collected at the venue.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def reviews_qr_pdf() -> bytes:
+    """A printable, branded QR card for the public Reviews page."""
+    W, H = A4
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setTitle(f"{settings.VENUE_NAME} reviews")
+    c.setAuthor(settings.VENUE_NAME)
+
+    _round(c, 0, 0, W, H, 0, INK)
+    _round(c, 24, 24, W - 48, H - 48, 26, PANEL)
+    c.setFillColor(ICE)
+    c.roundRect(24, H - 30, (W - 48) * 0.55, 6, 3, stroke=0, fill=1)
+    c.setFillColor(MINT)
+    c.roundRect(24 + (W - 48) * 0.55, H - 30, (W - 48) * 0.45, 6, 3, stroke=0, fill=1)
+
+    if LOGO.exists():
+        c.drawImage(ImageReader(str(LOGO)), 48, H - 106, width=60, height=55, mask="auto")
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(120, H - 73, settings.VENUE_NAME)
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 9)
+    c.drawString(120, H - 89, "SCAN TO READ AND WRITE A REVIEW")
+
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 30)
+    c.drawCentredString(W / 2, H - 174, "Share your game day")
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 12)
+    c.drawCentredString(W / 2, H - 198, "Tell other players what you loved about DQD.")
+
+    qr_size = 276
+    qr_x = (W - qr_size) / 2
+    qr_y = H - 514
+    _round(c, qr_x - 12, qr_y - 12, qr_size + 24, qr_size + 24, 18, WHITE)
+    c.drawImage(ImageReader(BytesIO(reviews_qr_png())), qr_x, qr_y, width=qr_size, height=qr_size)
+
+    c.setFillColor(ICE)
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(W / 2, qr_y - 38, "OPEN DQD REVIEWS")
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 8.5)
+    c.drawCentredString(W / 2, qr_y - 53, reviews_qr_url())
+    c.drawCentredString(W / 2, 60, "Point your phone camera at the QR code to open the Reviews page.")
+
     c.showPage()
     c.save()
     return buf.getvalue()

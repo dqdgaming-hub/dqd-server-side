@@ -43,6 +43,8 @@ urlpatterns = [
     path("feedback", public.feedback),
     path("menu", public.menu),
     path("reviews", public.reviews),
+    path("reviews/qr", public.reviews_qr),
+    path("reviews/qr.pdf", public.reviews_qr_pdf_download),
     path("live", public.live),
     # auth
     path("auth/login", auth.login),
