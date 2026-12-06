@@ -135,22 +135,41 @@ def _overlapping(start_at, end_at, exclude_id=None):
     return qs
 
 
+def is_sim_game(game):
+    """Simulator games: anything in a simulator category (racing / flight / motion sim)."""
+    return bool(game and game.category_id and "sim" in (game.category.slug or ""))
+
+
 def candidate_screens(kind, item, players):
     """Screens that can host this booking. Groups (up to BOOKING_MAX_PLAYERS) may be bigger than the seats — they take
-    turns / stand — so seats only decide the order: screens that seat everyone are offered first."""
-    from django.db.models import Case, IntegerField, Value, When
+    turns / stand — so seats only decide the order: screens that seat everyone are offered first.
+
+    Simulator games can also go on any gaming screen switched to "runs simulator" (the PS5 stations): that screen runs
+    as a simulator for the booked time only and is busy for other games then; the other PS5s stay bookable as normal.
+    Screens that list the game themselves (the dedicated sim rig) are offered before borrowed ones."""
+    from django.db.models import Case, IntegerField, Q, Value, When
 
     if kind == "space":
         return Screen.objects.filter(pk=item.pk, status="active")
     qs = Screen.objects.filter(status="active", space_type__in=("gaming", "table"))
+    own = None
     if kind == "game":
-        qs = qs.filter(games=item)
+        own, sim = Q(games=item), is_sim_game(item)
     elif kind == "combo":
-        game_ids = list(item.games.values_list("id", flat=True))
-        if game_ids:
-            qs = qs.filter(games__id__in=game_ids)
+        games = list(item.games.select_related("category"))
+        if games:
+            own, sim = Q(games__id__in=[g.id for g in games]), any(is_sim_game(g) for g in games)
+    if own is not None:
+        own_ids = list(Screen.objects.filter(own).values_list("id", flat=True))
+        if sim:
+            qs = qs.filter(Q(id__in=own_ids) | Q(space_type="gaming", runs_simulator=True))
+        else:
+            qs = qs.filter(id__in=own_ids)
+        borrowed = Case(When(id__in=own_ids, then=Value(0)), default=Value(1), output_field=IntegerField())
+    else:
+        borrowed = Value(0, output_field=IntegerField())
     fits = Case(When(capacity__gte=players, then=Value(0)), default=Value(1), output_field=IntegerField())
-    return qs.distinct().annotate(fits=fits).order_by("fits", "capacity", "name")
+    return qs.distinct().annotate(fits=fits, borrowed=borrowed).order_by("borrowed", "fits", "capacity", "name")
 
 
 def free_screens(kind, item, players, start_at, end_at, exclude_id=None):

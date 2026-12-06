@@ -37,6 +37,9 @@ SEASONS = {
     "vijayadashami": {"name": "Navaratri & Vijayadashami", "greeting": "Happy Vijayadashami! A great day to start something new — even a new high score",
                       "effect": "diyas"},
     "diwali": {"name": "Diwali", "greeting": "Happy Diwali! Light up the screens", "effect": "diyas", "span": 1},
+    # Halloween (31 Oct) runs the five days before it; Kerala Piravi (1 Nov) takes over on its own day.
+    "halloween": {"name": "Halloween", "greeting": "Happy Halloween! Trick or treat? Treat yourself to a boss fight at DQD", "effect": "spooky",
+                  "span": 1},
     "kerala_piravi": {"name": "Kerala Piravi", "greeting": "Kerala Piravi Ashamsakal! Happy birthday, God's own country", "effect": "kerala"},
     "christmas": {"name": "Christmas", "greeting": "Merry Christmas! Jingle all the way to the next level", "effect": "snow", "lead": 10, "span": 5},
     "annual_function": {"name": "DQD Annual Fest", "greeting": "It's our annual fest — thank you for playing with us!", "effect": "confetti"},
@@ -44,7 +47,7 @@ SEASONS = {
 
 # Festivals on the same date every year: never overridden, never checked against Calendarific.
 FIXED = {"christmas": (12, 25), "new_year": (1, 1), "republic_day": (1, 26), "valentines_day": (2, 14),
-         "independence_day": (8, 15), "kerala_piravi": (11, 1)}
+         "independence_day": (8, 15), "halloween": (10, 31), "kerala_piravi": (11, 1)}
 
 # Best-known dates for festivals that move every year (super admin can override).
 TABLE = {

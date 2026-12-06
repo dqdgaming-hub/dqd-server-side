@@ -301,8 +301,10 @@ RESERVE_AHEAD_MINUTES = 60   # an approved booking starting within the hour show
 
 
 def _mode_for(s, b):
+    from hub.services.booking import is_sim_game
+
     modes = s.modes or []
-    if "simulator" in modes and b.game_id and b.game.category_id and "sim" in (b.game.category.slug or ""):
+    if "simulator" in modes and b.game_id and is_sim_game(b.game):
         return "simulator"
     return modes[0] if modes else ""
 
@@ -408,6 +410,9 @@ def resync_soon(sender=None, instance=None, **_kwargs):
         # the screen is the master record: its name and seats are what the floor shows
         LiveStation.objects.filter(screen_id=instance.pk).exclude(name=instance.name, capacity=instance.capacity).update(
             name=instance.name[:60], capacity=instance.capacity)
+        # a PS5 that can run simulator games gets the Simulator mode on the floor (and loses it when switched off)
+        modes = ["ps5", "simulator"] if instance.runs_simulator else ["ps5"]
+        LiveStation.objects.filter(screen_id=instance.pk, kind="ps5").exclude(modes=modes).update(modes=modes)
 
     def run():
         try:

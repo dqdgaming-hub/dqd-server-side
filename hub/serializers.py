@@ -184,10 +184,20 @@ class ScreenSerializer(PublicId, AuditMixin, ImageMixin, serializers.ModelSerial
     class Meta:
         model = m.Screen
         fields = ["id", "space_type", "name", "title", "description", "capacity", "games", "game_titles", "hourly_rate",
-                  "amenities", "image_url", "status", "live_code", "created_at"]
+                  "amenities", "image_url", "status", "live_code", "runs_simulator", "created_at"]
+
+    # A screen behind a fixed place on the live café floor keeps the type of that place (it can be renamed freely).
+    LIVE_KIND_TYPE = {"ps5": "gaming", "stream": "streaming", "pool": "table"}
 
     def validate(self, attrs):
         st = attrs.get("space_type", getattr(self.instance, "space_type", "gaming"))
+        place = next(iter(self.instance.live_stations.all()), None) if self.instance else None
+        fixed = self.LIVE_KIND_TYPE.get(place.kind) if place else None
+        if fixed and st != fixed:
+            raise serializers.ValidationError({"space_type": f"{self.instance.name} is a fixed place on the live café floor, so it stays a "
+                                                             f"{dict(m.Screen.SpaceType.choices)[fixed].lower()}. You can still rename it."})
+        if st != "gaming":
+            attrs["runs_simulator"] = False  # only gaming screens (PS5 / TV) double as a simulator
         rate = attrs.get("hourly_rate", getattr(self.instance, "hourly_rate", 0))
         if st == "streaming" and not rate:
             raise serializers.ValidationError({"hourly_rate": "Set an hourly price for the streaming space."})

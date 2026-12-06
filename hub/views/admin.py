@@ -298,6 +298,14 @@ class ScreenViewSet(CatalogViewSet):
     feature_key, label = "screens", "screen"
     search_fields = ("name",)
 
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        if obj.live_stations.exists():
+            # PS5 Station 1-3, the theatre and the pool table always exist on the floor; they're renamed, never removed.
+            raise ValidationError({"detail": f"{obj.name} is a fixed place on the live café floor, so it can't be deleted. "
+                                             "Rename it, or switch it to Maintenance to take it out of service."})
+        return super().destroy(request, *args, **kwargs)
+
     @action(detail=True, methods=["post"])
     def toggle(self, request, *args, **kwargs):
         obj = self.get_object()
@@ -706,7 +714,7 @@ def booking_detail(request, code):
             sid = request.data["screen"]
             if sid:
                 free = free_screens(b.kind, b.item, b.players, b.start_at, b.end_at, exclude_id=b.id)
-                screen = next((x for x in free if str(x.id) == str(sid)), None)
+                screen = next((x for x in free if str(x.uid) == str(sid)), None)  # the page sends the public id
                 if not screen:
                     raise ValidationError({"screen": "That screen is busy at this time."})
                 b.screen = screen
@@ -717,7 +725,7 @@ def booking_detail(request, code):
         log(request, "booking_updated", "booking", b.code, fields=changed)
     data = s.BookingSerializer(b).data
     if b.kind != "event":
-        data["free_screens"] = [{"id": str(x.uid), "name": x.name, "capacity": x.capacity}
+        data["free_screens"] = [{"id": str(x.uid), "name": x.name, "capacity": x.capacity, "as_simulator": bool(getattr(x, "borrowed", 0))}
                                 for x in free_screens(b.kind, b.item, b.players, b.start_at, b.end_at, exclude_id=b.id)]
     return Response(data)
 

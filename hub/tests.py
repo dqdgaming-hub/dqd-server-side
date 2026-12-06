@@ -450,7 +450,19 @@ class KeralaSeasonTests(Base):
         self.assertEqual(seasons.current(st, date(2027, 2, 20))["key"], "ramadan")      # mid-Ramadan
         self.assertEqual(seasons.current(st, date(2027, 3, 8))["key"], "eid_ul_fitr")    # Eid lead-up wins
         self.assertEqual(seasons.current(st, date(2027, 8, 15))["key"], "independence_day")
-        self.assertEqual(seasons.current(st, date(2027, 10, 31))["key"], "kerala_piravi")
+        self.assertEqual(seasons.current(st, date(2027, 10, 31))["key"], "halloween")      # Halloween's own day
+        self.assertEqual(seasons.current(st, date(2027, 11, 1))["key"], "kerala_piravi")
+
+    def test_halloween_is_fixed_and_has_its_own_mail(self):
+        from hub.services import festival_mail
+
+        self.assertEqual(seasons.season_date_source("halloween", 2027), (date(2027, 10, 31), "fixed"))
+        st = SiteSetting.get()
+        self.assertEqual(seasons.current(st, date(2026, 10, 27))["key"], "halloween")      # lead-up week
+        self.assertEqual(seasons.current(st, date(2026, 10, 27))["effect"], "spooky")
+        self.assertEqual(seasons.festivals_on(date(2026, 10, 31), st), ["halloween"])
+        self.assertEqual(festival_mail.customer_message("halloween")["title"], "Happy Halloween")
+        self.assertEqual(festival_mail.staff_message("halloween", 2026, 0)["theme"]["page"], "#140c1c")
 
 
 class BirthdayAndClosedTests(Base):
@@ -643,6 +655,9 @@ class LiveCafeTests(Base):
         # duplicate session blocked, capacity + mode validated
         self.assertEqual(self.act(auth, "PS5-01", "start", players=1).status_code, 400)
         self.assertEqual(self.act(auth, "PS5-02", "start", players=11).status_code, 400)  # groups up to 10
+        ps5_2 = Screen.objects.get(live_stations__code="PS5-02")
+        ps5_2.runs_simulator = False  # switched off in Screens & spaces → the floor no longer offers Simulator there
+        ps5_2.save()
         self.assertEqual(self.act(auth, "PS5-02", "start", players=1, mode="simulator").status_code, 400)
         self.assertEqual(self.act(auth, "PS5-01", "maintenance").status_code, 400)  # must end the session first
         r = self.act(auth, "PS5-01", "end")
@@ -924,6 +939,26 @@ class ScreensDriveLiveTests(Base):
         self.post(f"/api/admin/screens/{self.screen.uid}/toggle", **sa)
         self.assertEqual((self.station()["status"], self.station()["frozen"]), ("available", False))
 
+    def test_fixed_live_places_are_renamed_not_removed(self):
+        theatre = Screen.objects.get(live_stations__code="STREAM-01")
+        theatre.hourly_rate = 900
+        theatre.save()
+        sa = self.login("boss@dqd.test")
+        r = self.client.patch(f"/api/admin/screens/{theatre.uid}", {"name": "Space 11"}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        from hub.services import live
+
+        place = next(x for x in live.snapshot(sync=False)["stations"] if x["code"] == "STREAM-01")
+        self.assertEqual(place["name"], "Space 11")  # the live floor follows the screen's name
+        r = self.client.patch(f"/api/admin/screens/{theatre.uid}", {"space_type": "gaming"}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("space_type", r.json()["errors"])
+        r = self.client.delete(f"/api/admin/screens/{theatre.uid}", **sa)
+        self.assertEqual(r.status_code, 400)
+        self.assertTrue(Screen.objects.filter(pk=theatre.pk).exists())
+        spare = Screen.objects.create(name="Spare TV")
+        self.assertEqual(self.client.delete(f"/api/admin/screens/{spare.uid}", **sa).status_code, 204)  # others still delete
+
     def test_bookings_drive_live_status(self):
         from hub.services import live
 
@@ -1031,7 +1066,7 @@ class AstroDatesTests(TestCase):
 
         self.assertEqual(list(seasons.SEASONS), [
             "new_year", "republic_day", "valentines_day", "ramadan", "eid_ul_fitr", "vishu", "easter", "eid_al_adha",
-            "independence_day", "onam", "vijayadashami", "diwali", "kerala_piravi", "christmas", "annual_function"])
+            "independence_day", "onam", "vijayadashami", "diwali", "halloween", "kerala_piravi", "christmas", "annual_function"])
         self.assertEqual(seasons.season_date_source("valentines_day", 2027), (date(2027, 2, 14), "fixed"))
         st = SiteSetting.get()
         self.assertEqual(seasons.current(st, date(2027, 2, 13))["key"], "valentines_day")
@@ -1245,6 +1280,67 @@ class ReviewQrTests(TestCase):
         self.assertIn('attachment; filename="DQD-reviews-qr.pdf"', pdf["Content-Disposition"])
         self.assertTrue(ActivityLog.objects.filter(action="reviews_qr_pdf_downloaded", target="reviews-page-qr").exists())
 
+
+
+class SimulatorOnPs5Tests(Base):
+    """A simulator game can be booked on any free PS5 that runs simulators; the other PS5s stay normal."""
+
+    def setUp(self):
+        super().setUp()
+        sim_cat = GameCategory.objects.get(slug="racing-sim")
+        self.sim = Game.objects.create(category=sim_cat, title="Sim Test", default_rate=300, max_players=1, loyalty_points=50)
+        self.rig = Screen.objects.create(name="Rig", capacity=1)
+        self.rig.games.add(self.sim)
+        self.ps5 = list(Screen.objects.filter(live_stations__kind="ps5").order_by("name"))
+        for sc in self.ps5:
+            sc.games.add(self.game)
+
+    def book_sim(self, auth):
+        return self.post("/api/me/bookings", {"kind": "game", "item_id": str(self.sim.uid), "date": self.day, "time": "16:00",
+                                              "hours": 1, "players": 1}, **auth)
+
+    def test_sim_rig_first_then_a_ps5_and_the_rest_stay_normal(self):
+        from hub.services.booking import candidate_screens, free_screens
+
+        self.assertTrue(all(sc.runs_simulator for sc in self.ps5))  # PS5 Station 1-3 run simulators by default
+        names = [sc.name for sc in candidate_screens("game", self.sim, 1)]
+        self.assertEqual(names[0], "Rig")  # the dedicated rig is offered first
+        self.assertEqual(set(names[1:]), {sc.name for sc in self.ps5})  # plain screens (S0, S1) never host sims
+        auth = self.login("player@dqd.test")
+        self.assertEqual(self.book_sim(auth).status_code, 201)
+        r = self.book_sim(auth)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get(code=r.json()["code"])
+        self.assertIn(b.screen, self.ps5)  # the rig is busy, so a PS5 runs as the simulator for this hour
+
+        normal = {sc.name for sc in free_screens("game", self.game, 2, b.start_at, b.end_at)}
+        self.assertNotIn(b.screen.name, normal)  # that PS5 is taken for the hour
+        self.assertTrue({sc.name for sc in self.ps5 if sc != b.screen} <= normal)  # the others book normal games
+
+        from hub.models import LiveStation
+        from hub.services.live import _mode_for
+
+        self.assertEqual(_mode_for(LiveStation.objects.get(screen=b.screen), b), "simulator")
+
+    def test_switching_it_off_and_moving_a_booking(self):
+        from hub.models import LiveStation
+        from hub.services.booking import candidate_screens
+
+        sa = self.login("boss@dqd.test")
+        first = self.ps5[0]
+        r = self.client.patch(f"/api/admin/screens/{first.uid}", {"runs_simulator": False}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["runs_simulator"])
+        self.assertNotIn(first, list(candidate_screens("game", self.sim, 1)))
+        self.assertEqual(LiveStation.objects.get(screen=first).modes, ["ps5"])
+
+        auth = self.login("player@dqd.test")
+        code = self.book_sim(auth).json()["code"]  # goes on the rig
+        target = self.ps5[1]
+        sa = self.login("boss@dqd.test")
+        r = self.client.patch(f"/api/admin/bookings/{code}", {"screen": str(target.uid)}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)  # staff can move it onto a PS5 (it was always "busy" before)
+        self.assertEqual(Booking.objects.get(code=code).screen, target)
 
 
 class GroupSizeTests(Base):

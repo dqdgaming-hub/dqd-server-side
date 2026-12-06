@@ -315,6 +315,8 @@ class Screen(TimeStamped):
     description = models.TextField(blank=True)
     capacity = models.PositiveSmallIntegerField(default=4, help_text="Max players / seats")
     games = models.ManyToManyField(Game, related_name="screens", blank=True)
+    runs_simulator = models.BooleanField(default=False, help_text="Gaming screens only (e.g. a PS5 with a wheel): simulator games can be "
+                                                                  "booked on it too. It runs as a simulator just for that booking.")
     hourly_rate = models.DecimalField(max_digits=9, decimal_places=2, default=0, help_text="Streaming spaces: price per hour for the whole room")
     amenities = models.JSONField(default=list, blank=True)
     image = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
