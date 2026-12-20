@@ -2794,7 +2794,7 @@ a.g-chip:hover { border-color: var(--primary); }
    Touch screens and phones: every tap target is at least 44px, and fields use 16px text so iOS doesn't zoom on focus. */
 @media (max-width: 720px), (pointer: coarse) {
   :root { --btn-h-sm: 44px; }
-  .btn.sm { height: 44px; }
+  .btn.sm { height: 44px; min-width: 44px; }
   .btn.icon.sm { width: 44px; }
   .segmented button { height: 44px; }
   .pf-chips button { height: 44px; }
