@@ -165,7 +165,7 @@ function LeadCard({ l, onOpen, onConvert, onSent, onAccount }) {
     <motion.article layout className="card lead-card">
       <div className="row between" style={{ gap: 8, alignItems: "flex-start" }}>
         <div style={{ minWidth: 0 }}>
-          <h3 className="lead-name">{l.name || l.account?.full_name || <span className="hint">No name given</span>}</h3>
+          <h3 className="lead-name">{l.name || l.account?.full_name || <span style={{ color: "var(--muted)" }}>No name given</span>}</h3>
           <div className="hint">{l.ref} · {timeAgo(l.created_at)}</div>
         </div>
         <LeadStage stage={l.stage} />
