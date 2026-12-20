@@ -1,15 +1,16 @@
-import { GoogleLogin } from "@react-oauth/google";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Cake, CalendarDays, Check, ChevronDown, Clock, Gamepad2, Hourglass, MessageCircle, Minus, Package, PhoneCall, Plus, Search, Sparkles, Trophy, UserPlus, Users } from "lucide-react";
+import { ArrowRight, Cake, CalendarDays, Check, ChevronDown, Clock, Gamepad2, Hourglass, Mail, MessageCircle, Minus, Package, PhoneCall, Plus, Search, Sparkles, Trophy, UserPlus, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { CONTACT, LIMITS, BOOKING_MAX_PLAYERS } from "../lib/constants";
 import { useSite, useToast, useAuth } from "../lib/context";
 import { clean, fmtDate, fmtHours, fmtTime, inr, isoDate, KIND_LABEL } from "../lib/format";
-import { emailFromGoogleCredential, visitorContext } from "../lib/visitor";
+import { mobileNumber, PHONE_HELP } from "../lib/phone";
 import { Button, Field, Info, ItemArt, LucideIcon, Segmented } from "../components/ui";
 import WhatsAppSend from "../components/WhatsAppSend";
+import { contactErrors, sendWhatsAppRequest } from "../components/WhatsAppBook";
+import { GoogleEmailButton, GoogleOneTapEmail } from "../components/GoogleEmail";
 import StepWizard from "./StepWizard";
 
 
@@ -257,8 +258,10 @@ export default function BookingFlow({ mode = "member", kind: initialKind = "game
   const [custom, setCustom] = useState(false);
   const [slots, setSlots] = useState(null);
   const [names, setNames] = useState([{ name: "", phone: "" }]);
-  const [contact, setContact] = useState({ phone: "", email: "", browser_email: "" });
+  const { user: signedIn } = useAuth() || {};
+  const [contact, setContact] = useState(() => ({ name: signedIn?.full_name || "", phone: signedIn?.phone ? `+${signedIn.phone}` : "", email: "", browser_email: "" }));
   const [fieldErrors, setFieldErrors] = useState({}); // server/client messages shown next to the field
+  const fromGoogle = (p) => { setContact((c) => ({ ...c, email: c.email || p.email, name: c.name || p.name, browser_email: p.email })); setFieldErrors((x) => ({ ...x, email: undefined })); };
   const nav = useNavigate();
   const [customer, setCustomer] = useState({});
   const [autoApprove, setAutoApprove] = useState(true);
@@ -368,10 +371,11 @@ export default function BookingFlow({ mode = "member", kind: initialKind = "game
     setBusy(true);
     try {
       if (mode === "guest") {
-        if (!contact.phone) { setFieldErrors({ phone: "Add your mobile number (10 digits) so we can confirm your slot." }); return; }
-        const r = await api.post("/track/guest-booking", { ...visitorContext(), kind, item_id: item.id, date, time, players, phone: contact.phone, email: contact.email, browser_email: contact.browser_email });
-        window.open(r.data.whatsapp_url, "_blank", "noopener");
-        nav("/booking/requested", { state: { url: r.data.whatsapp_url, item: item.title || item.name } });
+        const errs = contactErrors(contact);
+        if (Object.keys(errs).length) { setFieldErrors(errs); return; }
+        // Same request as the "Book on WhatsApp" dialog: saved as a lead, then the confirmation page and WhatsApp open.
+        await sendWhatsAppRequest({ kind, item_id: item.id, date, time, players, name: contact.name, phone: contact.phone,
+          email: signedIn ? "" : contact.email.trim(), browser_email: signedIn ? "" : contact.browser_email }, item.title || item.name, nav);
       } else {
         const payload = { kind, item_id: item.id, date, time, hours: effHours, players, player_list: names.filter((n) => n.name.trim()) };
         let r;
@@ -394,7 +398,7 @@ export default function BookingFlow({ mode = "member", kind: initialKind = "game
       const fe = Object.fromEntries(Object.entries(e.fields || {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
       setFieldErrors(fe);
       // Messages for fields shown on this form sit next to them; anything else (date, time, players…) is a toast.
-      const shown = ["phone", "email", "guest_name", "guest_phone", "guest_email", "whatsapp_phone", "final_total"];
+      const shown = ["name", "phone", "email", "guest_name", "guest_phone", "guest_email", "whatsapp_phone", "final_total"];
       if (!Object.keys(fe).some((k) => shown.includes(k))) toast.error(e.message);
     } finally {
       setBusy(false);
@@ -662,16 +666,25 @@ export default function BookingFlow({ mode = "member", kind: initialKind = "game
             )}
 
             {time && mode === "guest" && (
-              <Step n={<PhoneCall size={13} />} title="Your contact" done={!!contact.phone} info="We only use this to confirm your slot on WhatsApp.">
+              <Step n={<PhoneCall size={13} />} title="Your contact" done={!!mobileNumber(contact.phone)} info="We only use this to confirm your slot on WhatsApp.">
                 <div className="form-grid">
-                  <Field label="Mobile number" required error={fieldErrors.phone}><input className="input" inputMode="tel" placeholder="98765 43210" value={contact.phone} aria-invalid={!!fieldErrors.phone} onChange={(e) => { setContact({ ...contact, phone: e.target.value }); setFieldErrors((x) => ({ ...x, phone: undefined })); }} /></Field>
-                  <Field label="Email (optional)" error={fieldErrors.email}><input className="input" type="email" placeholder="you@email.com" value={contact.email} aria-invalid={!!fieldErrors.email} onChange={(e) => { setContact({ ...contact, email: e.target.value }); setFieldErrors((x) => ({ ...x, email: undefined })); }} /></Field>
-                  {GOOGLE_ON && !contact.browser_email && (
-                    <div className="full row wrap" style={{ gap: 10 }}>
-                      <span className="hint">Or fill it from your Google account:</span>
-                      <GoogleLogin size="medium" shape="pill" text="continue_with" onSuccess={(r) => { const em = emailFromGoogleCredential(r.credential); setContact((c) => ({ ...c, email: c.email || em, browser_email: em })); }} onError={() => {}} />
-                    </div>
+                  <Field label="Your name" error={fieldErrors.name}>
+                    <div className="input-wrap"><UserRound size={16} /><input className="input" name="name" autoComplete="name" maxLength={120} placeholder="Your name" value={contact.name} onChange={(e) => { setContact({ ...contact, name: e.target.value }); setFieldErrors((x) => ({ ...x, name: undefined })); }} /></div>
+                  </Field>
+                  <Field label="Mobile number" required error={fieldErrors.phone} hint="Indian mobile, or +country code if you're visiting.">
+                    <div className="input-wrap"><PhoneCall size={16} /><input className="input" type="tel" name="tel" autoComplete="tel" inputMode="tel" placeholder="98765 43210" value={contact.phone} aria-invalid={!!fieldErrors.phone}
+                      onChange={(e) => { setContact({ ...contact, phone: e.target.value }); setFieldErrors((x) => ({ ...x, phone: undefined })); }}
+                      onBlur={() => contact.phone.trim() && !mobileNumber(contact.phone) && setFieldErrors((x) => ({ ...x, phone: PHONE_HELP }))} /></div>
+                  </Field>
+                  {!signedIn && (
+                    <Field label="Email (optional)" className="full" error={fieldErrors.email} info="For your booking confirmation. Your browser can fill it in, or use your Google account.">
+                      <div className="input-wrap"><Mail size={16} /><input className="input" type="email" name="email" autoComplete="email" inputMode="email" placeholder="you@email.com" value={contact.email} aria-invalid={!!fieldErrors.email}
+                        onChange={(e) => { setContact({ ...contact, email: e.target.value }); setFieldErrors((x) => ({ ...x, email: undefined })); }} /></div>
+                      {contact.browser_email && contact.email.trim().toLowerCase() === contact.browser_email && <span className="hint"><Check size={13} style={{ verticalAlign: -2 }} aria-hidden="true" /> Filled from your Google account</span>}
+                    </Field>
                   )}
+                  {GOOGLE_ON && !signedIn && !contact.browser_email && <div className="full"><GoogleEmailButton onProfile={fromGoogle} /></div>}
+                  {GOOGLE_ON && !signedIn && <GoogleOneTapEmail onProfile={fromGoogle} disabled={!!contact.browser_email} />}
                 </div>
               </Step>
             )}

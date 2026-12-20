@@ -562,10 +562,26 @@ class VisitStat(models.Model):
 
 
 class GuestLead(TimeStamped):
-    """Someone who pressed 'Book without sign in' and went to WhatsApp."""
+    """Someone who pressed 'Book on WhatsApp' and went to WhatsApp.
+
+    Stage shown to staff (derived, so older rows need no data migration):
+      new        status=pending, not contacted yet
+      contacted  status=pending, staff replied / marked contacted
+      converted  status=confirmed (a booking was created from it)
+      lost       status=rejected
+    """
+
+    EMAIL_SOURCES = [("typed", "Typed"), ("google", "Google"), ("account", "Account")]
+    STAGES = ("new", "contacted", "converted", "lost")
 
     uid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, help_text="Public id used in URLs and APIs")
     visitor = models.ForeignKey(Visitor, null=True, blank=True, on_delete=models.SET_NULL, related_name="leads")
+    user = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL, related_name="guest_leads",
+                             help_text="Signed-in player who sent the request")
+    name = models.CharField(max_length=120, blank=True)
+    email_source = models.CharField(max_length=10, blank=True, choices=EMAIL_SOURCES,
+                                    help_text="Where the email came from: typed in the form, Google sign-in, or their account")
+    notes = models.TextField(blank=True, help_text="Staff notes")
     kind = models.CharField(max_length=10)
     item_id = models.CharField(max_length=40, blank=True)
     item_title = models.CharField(max_length=150, blank=True)
@@ -589,6 +605,18 @@ class GuestLead(TimeStamped):
     class Meta:
         db_table = "guest_leads"
         ordering = ["-created_at"]
+
+    @property
+    def stage(self):
+        if self.status == "confirmed":
+            return "converted"
+        if self.status == "rejected":
+            return "lost"
+        return "contacted" if self.contacted else "new"
+
+    @property
+    def contact_email(self):
+        return self.email or self.browser_email
 
 
 class ActivityLog(models.Model):

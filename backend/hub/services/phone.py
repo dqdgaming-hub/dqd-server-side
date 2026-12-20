@@ -19,10 +19,55 @@ def normalize_phone(value):
     return digits if 10 <= len(digits) <= 15 else ""
 
 
+PHONE_HELP = "Enter a 10-digit Indian mobile number, e.g. 98765 43210 (or +country code for a number outside India)."
+
+
+def mobile_number(value):
+    """Validate a mobile number typed on the website. Returns digits with the country code, or '' if it isn't valid.
+
+    Indian numbers: 10 digits starting 6-9, optionally written with +91, 91 or a leading 0 (spaces and dashes are fine).
+    A number written with a + and another country code (a visitor from abroad) is accepted if it has 8-15 digits.
+    """
+    raw = str(value or "").strip()
+    digits = re.sub(r"\D", "", raw)
+    if raw.startswith("00"):
+        raw, digits = "+" + raw[2:], digits[2:]
+    if raw.startswith("+") and not digits.startswith(DEFAULT_CC):
+        return digits if 8 <= len(digits) <= 15 else ""
+    if len(digits) == 12 and digits.startswith(DEFAULT_CC):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    return DEFAULT_CC + digits if len(digits) == 10 and digits[0] in "6789" else ""
+
+
+def pretty_phone(digits):
+    """919876543210 → '+91 98765 43210' (other countries: '+' and the digits)."""
+    if not digits:
+        return ""
+    if len(digits) == 12 and digits.startswith(DEFAULT_CC):
+        return f"+91 {digits[2:7]} {digits[7:]}"
+    return f"+{digits}"
+
+
 def whatsapp_link(text):
     from urllib.parse import quote
 
     return f"https://wa.me/{settings.WHATSAPP_NUMBER}?text={quote(text)}"
+
+
+def whatsapp_links(text, phone=None):
+    """Three ways to open the same pre-filled chat, so the website can fall back if one is blocked:
+    url (wa.me universal link: app on Android/iOS, WhatsApp Web or Desktop elsewhere), app (whatsapp:// scheme) and web."""
+    from urllib.parse import quote
+
+    to = normalize_phone(phone) if phone else settings.WHATSAPP_NUMBER
+    q = quote(text)
+    return {
+        "whatsapp_url": f"https://wa.me/{to}?text={q}",
+        "whatsapp_app_url": f"whatsapp://send?phone={to}&text={q}",
+        "whatsapp_web_url": f"https://web.whatsapp.com/send?phone={to}&text={q}",
+    }
 
 
 def whatsapp_to(phone, text):

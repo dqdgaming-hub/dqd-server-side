@@ -1,5 +1,6 @@
 import logging
 from datetime import date as Date
+from datetime import datetime
 
 from django.conf import settings
 from django.db.models import Count, Q
@@ -23,7 +24,6 @@ from hub.services.booking import day_slots, get_item, quote, validate_request
 from hub.services.files import read_file
 from hub.services.logs import log
 from hub.services.net import client_ip, device_info
-from hub.services.phone import normalize_phone, whatsapp_link
 from hub.services.tickets import reviews_qr_pdf, reviews_qr_png
 
 logger = logging.getLogger("hub")
@@ -252,58 +252,110 @@ def track_error(request):
     return Response({"ok": True})
 
 
+def _clean_email(raw, field):
+    """'' if empty; a lower-cased address if valid; a field error otherwise."""
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from django.core.validators import validate_email
+
+    raw = str(raw or "").strip()[:254]
+    if not raw:
+        return ""
+    try:
+        validate_email(raw)
+    except DjangoValidationError:
+        raise ValidationError({field: "That email doesn't look right. Check it, or leave it empty."})
+    return raw.lower()
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def guest_lead(request):
-    """'Book without sign in' → we log the visitor & build the WhatsApp message."""
+    """'Book on WhatsApp' → save the request as a lead and build the pre-filled WhatsApp message.
+
+    Emails: `email` is what is in the visible field (typed, filled by browser autofill or by Google);
+    `browser_email` is only sent when the visitor signed in with Google (One Tap / "Continue with Google").
+    """
+    from hub.services.leads import time_label
+    from hub.services.phone import PHONE_HELP, mobile_number, pretty_phone, whatsapp_links
+
     d = request.data
     kind = d.get("kind")
     item = get_item(kind, d.get("item_id"))
-    raw_phone = (d.get("phone") or "").strip()
-    phone = normalize_phone(raw_phone)
-    if raw_phone and not phone:
-        raise ValidationError({"phone": "That mobile number doesn't look right."})
+    user = request.user if request.user.is_authenticated else None
+    errors = {}
+    raw_phone = str(d.get("phone") or "").strip()
+    phone = mobile_number(raw_phone)
+    if not raw_phone and user and user.phone:
+        phone = user.phone
+    if not phone:
+        errors["phone"] = PHONE_HELP if raw_phone else "Add your mobile number so we can confirm your slot on WhatsApp."
+    name = " ".join(str(d.get("name") or "").split())[:120] or (user.full_name if user else "")
     players = _int(d.get("players"), 1, "players")
     if players < 1 or players > K.WHATSAPP_MAX_PEOPLE:
-        raise ValidationError({"players": f"Choose between 1 and {K.WHATSAPP_MAX_PEOPLE} people."})
-    day = None
+        errors["players"] = f"Choose between 1 and {K.WHATSAPP_MAX_PEOPLE} people."
+    day, time_str = None, ""
     if kind == "event":
         day = item.date
         time_str = item.start_time.strftime("%H:%M")
     else:
         try:
-            day = Date.fromisoformat(d.get("date"))
-        except (TypeError, ValueError):
-            raise ValidationError({"date": "Pick a date."})
-        if day < timezone.localdate():
-            raise ValidationError({"date": "That date has already passed."})
+            day = Date.fromisoformat(str(d.get("date") or ""))
+            if day < timezone.localdate():
+                errors["date"] = "That date has already passed. Pick today or a later day."
+        except ValueError:
+            errors["date"] = "Pick the day you want to come."
         time_str = str(d.get("time") or "")[:5]
         if not time_str:
-            raise ValidationError({"time": "Pick a time."})
-    email = (d.get("email") or "").strip()[:254]
+            errors["time"] = "Pick a start time from the list."
+        else:
+            try:
+                time_str = datetime.strptime(time_str, "%H:%M").strftime("%H:%M")
+            except ValueError:
+                errors["time"] = "Pick a start time from the list."
+    try:
+        email = _clean_email(d.get("email"), "email")
+    except ValidationError as e:
+        errors.update(e.detail)
+        email = ""
+    if errors:
+        raise ValidationError(errors)
+    google = str(d.get("browser_email") or "").strip().lower()[:254]
+    google = google if "@" in google else ""
+    if email:
+        source = "google" if email == google else "account" if user and email == (user.email or "").lower() else "typed"
+    elif user and user.email:
+        email, source = user.email.lower(), "account"
+    elif google:
+        source = "google"
+    else:
+        source = ""
     visitor = _touch_visitor(request, d.get("visitor_id"), d, view=False)
     info = device_info(request)
     lead = m.GuestLead.objects.create(
-        visitor=visitor, kind=kind, item_id=str(item.uid), item_title=item.title, date=day, time=time_str,
-        players=players, phone=phone, email=email if "@" in email else "", ip=client_ip(request),
+        visitor=visitor, user=user, name=name, kind=kind, item_id=str(item.uid), item_title=item.title, date=day, time=time_str,
+        players=players, phone=phone, email=email, email_source=source, browser_email=google, ip=client_ip(request),
         user_agent=info["user_agent"], device_type=info["device_type"], os=info["os"], browser=info["browser"],
-        browser_email=(d.get("browser_email") or "")[:254] if "@" in (d.get("browser_email") or "") else "",
     )
-    log(request, "guest_booking_click", "lead", item.title, lead_id=str(lead.uid), phone=phone, kind=kind)
+    # Counts only: no phone numbers or emails in the activity log.
+    log(request, "guest_booking_click", "lead", item.title, lead_id=str(lead.uid), kind=kind, has_email=bool(lead.contact_email),
+        email_source=source or "none", signed_in=bool(user))
     label = {"game": "Game", "event": "Event", "combo": "Combo pack", "space": "Private screening space"}[kind]
     lines = [
         f"Hi {settings.VENUE_NAME}! I'd like to book:",
-        f"• {label}: {item.title}",
-        f"• Date: {day:%a, %d %b %Y}",
-        f"• Time: {time_str}",
-        f"• Players: {players}",
+        f"{label}: {item.title}",
+        f"Date: {day:%a, %d %b %Y}",
+        f"Time: {time_label(time_str)}",
+        f"People: {players}",
     ]
-    if phone:
-        lines.append(f"• Contact: +{phone}")
-    if lead.email:
-        lines.append(f"• Email: {lead.email}")
+    if name:
+        lines.append(f"Name: {name}")
+    lines.append(f"Mobile: {pretty_phone(phone)}")
+    if lead.contact_email:
+        lines.append(f"Email: {lead.contact_email}")
     lines.append(f"Ref: L{lead.id}")
-    return Response({"whatsapp_url": whatsapp_link("\n".join(lines)), "lead_id": str(lead.uid)})
+    text = "\n".join(lines)
+    return Response({**whatsapp_links(text), "message": text, "lead_id": str(lead.uid), "ref": f"L{lead.id}",
+                     "summary": {"item": item.title, "kind": kind, "date": day, "time": time_str, "players": players, "name": name}})
 
 
 # ───────────── encrypted file delivery ─────────────

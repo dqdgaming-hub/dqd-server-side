@@ -378,7 +378,7 @@ class LoyaltyTests(Base):
 class LeadAndFeedbackTests(Base):
     def test_whatsapp_lead_confirm_creates_booking(self):
         r = self.post("/api/track/guest-booking", {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "15:00",
-                                                    "players": 2, "browser_email": "player@dqd.test", "visitor_id": "v1"})
+                                                    "players": 2, "phone": "98765 43210", "browser_email": "player@dqd.test", "visitor_id": "v1"})
         self.assertIn("wa.me", r.json()["whatsapp_url"])
         lead = GuestLead.objects.get()
         self.assertEqual(lead.status, "pending")
@@ -1515,3 +1515,175 @@ class FestivalCheckTests(Base):
         self.assertEqual(r.status_code, 400)
         r = self.client.post("/api/admin/season-dates/verify", **self.login("player@dqd.test"))
         self.assertIn(r.status_code, (401, 403))
+
+
+class WhatsAppLeadTests(Base):
+    def lead(self, auth=None, **extra):
+        body = {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "15:00", "players": 3,
+                "phone": "+91 98765 43210", "name": "Asha  K", **extra}
+        return self.post("/api/track/guest-booking", body, **(auth or {}))
+
+    def test_phone_is_required_and_validated(self):
+        r = self.lead(phone="")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("phone", r.json()["errors"])
+        for bad in ("12345", "5876543210", "98765 4321", "abc"):
+            self.assertEqual(self.lead(phone=bad).status_code, 400, bad)
+        for good, digits in (("98765 43210", "919876543210"), ("+91-98765-43210", "919876543210"), ("098765 43210", "919876543210"),
+                             ("+44 7911 123456", "447911123456")):
+            r = self.lead(phone=good)
+            self.assertEqual(r.status_code, 200, (good, r.content))
+            self.assertEqual(GuestLead.objects.latest("id").phone, digits)
+        self.assertEqual(self.lead(email="not-an-email").status_code, 400)
+
+    def test_message_links_and_email_source(self):
+        r = self.lead(email="", browser_email="Asha@Gmail.com")
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()
+        lead = GuestLead.objects.get()
+        self.assertTrue(d["whatsapp_url"].startswith("https://wa.me/"))
+        self.assertTrue(d["whatsapp_app_url"].startswith("whatsapp://send?phone="))
+        self.assertTrue(d["whatsapp_web_url"].startswith("https://web.whatsapp.com/send?phone="))
+        self.assertIn("Time: 3:00 PM", d["message"])
+        self.assertIn("Name: Asha K", d["message"])
+        self.assertIn(f"Ref: L{lead.id}", d["message"])
+        self.assertEqual((lead.name, lead.email, lead.browser_email, lead.email_source), ("Asha K", "", "asha@gmail.com", "google"))
+        self.lead(email="asha@gmail.com", browser_email="asha@gmail.com")
+        self.assertEqual(GuestLead.objects.latest("id").email_source, "google")
+        self.lead(email="typed@example.com")
+        self.assertEqual(GuestLead.objects.latest("id").email_source, "typed")
+        # the activity log keeps no phone numbers or emails
+        entry = ActivityLog.objects.filter(action="guest_booking_click").latest("id")
+        self.assertNotIn("98765", str(entry.meta))
+        self.assertNotIn("@", str(entry.meta))
+
+    def test_signed_in_lead_links_to_account(self):
+        r = self.lead(auth=self.login("player@dqd.test"), name="", email="")
+        self.assertEqual(r.status_code, 200, r.content)
+        lead = GuestLead.objects.get()
+        self.assertEqual((lead.user, lead.name, lead.email, lead.email_source), (self.player, "Pat", "player@dqd.test", "account"))
+        r = self.client.get("/api/admin/leads", **self.login("boss@dqd.test"))
+        self.assertEqual(r.json()["results"][0]["account"]["id"], str(self.player.id))
+
+    def test_stages_filters_notes_and_logs(self):
+        self.lead()
+        self.lead(phone="9123456789", name="Ravi")
+        a, b = GuestLead.objects.order_by("id")
+        sa = self.login("boss@dqd.test")
+        r = self.client.get("/api/admin/leads", {"stage": "new"}, **sa)
+        self.assertEqual(r.json()["count"], 2)
+        self.assertEqual(r.json()["counts"], {"new": 2, "contacted": 0, "converted": 0, "lost": 0})
+        replies = r.json()["results"][0]["replies"]  # ready-made one-tap links, one per template
+        self.assertEqual([x["key"] for x in replies], ["received", "available", "full", "details"])
+        self.assertTrue(all(x["url"].startswith("https://wa.me/91") for x in replies))
+        self.assertEqual(self.client.get("/api/admin/leads", {"q": "ravi"}, **sa).json()["count"], 1)
+        self.assertEqual(self.client.get("/api/admin/leads", {"q": f"L{a.id}"}, **sa).json()["results"][0]["id"], str(a.uid))
+        self.assertEqual(self.client.get("/api/admin/leads", {"q": "91234"}, **sa).json()["count"], 1)
+
+        r = self.client.patch(f"/api/admin/leads/{a.uid}", {"stage": "lost", "notes": "Wanted a slot we don't have"}, content_type="application/json", **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["stage"], r.json()["notes"]), ("lost", "Wanted a slot we don't have"))
+        changed = ActivityLog.objects.get(action="lead_status_changed")
+        self.assertEqual((changed.meta["before"], changed.meta["after"]), ("new", "lost"))
+        note = ActivityLog.objects.get(action="lead_note_updated")
+        self.assertNotIn("slot", str(note.meta))  # never the note itself
+        bad = self.client.patch(f"/api/admin/leads/{a.uid}", {"stage": "converted"}, content_type="application/json", **sa)
+        self.assertEqual(bad.status_code, 400)
+
+        # one-tap WhatsApp reply: template filled from the lead, new → contacted
+        r = self.post(f"/api/admin/leads/{b.uid}/whatsapp", {"template": "available"}, **sa)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["whatsapp_url"].startswith("https://wa.me/919123456789?text="))
+        self.assertIn("Hi Ravi", r.json()["message"])
+        self.assertEqual(r.json()["lead"]["stage"], "contacted")
+        self.assertEqual(self.client.get("/api/admin/leads", {"stage": "contacted"}, **sa).json()["count"], 1)
+
+        # convert to booking: pre-filled from the lead (name, phone, players)
+        r = self.post(f"/api/admin/leads/{b.uid}/confirm", {"hours": 2}, **sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["lead"]["stage"], "converted")
+        booking = Booking.objects.get(code=r.json()["booking"]["code"])
+        self.assertEqual((booking.guest_name, booking.guest_phone, booking.players), ("Ravi", "919123456789", 3))
+        self.assertEqual(self.client.patch(f"/api/admin/leads/{b.uid}", {"stage": "new"}, content_type="application/json", **sa).status_code, 400)
+
+    def test_leads_need_permission(self):
+        self.lead()
+        auth = self.login("player@dqd.test")
+        lead = GuestLead.objects.get()
+        self.assertIn(self.client.get("/api/admin/leads", **auth).status_code, (401, 403))
+        self.assertIn(self.client.patch(f"/api/admin/leads/{lead.uid}", {"stage": "lost"}, content_type="application/json", **auth).status_code, (401, 403))
+
+
+class ContactsExportTests(Base):
+    def rows(self, auth):
+        import csv
+        import io
+
+        r = self.client.get("/api/admin/customers/export", **auth)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.streaming)
+        self.assertIn("text/csv", r["Content-Type"])
+        self.assertIn("attachment;", r["Content-Disposition"])
+        raw = b"".join(r.streaming_content)
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))  # UTF-8 BOM so Excel reads it as UTF-8
+        return list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+
+    def test_export_accounts_and_deduplicated_guests(self):
+        from hub.models import BookingPlayer, Visitor
+
+        self.player.first_name = "=HYPERLINK(\"http://x\")"
+        self.player.save()
+        # one guest seen three ways (lead, guest booking, booking player) with the same mobile in different formats
+        self.post("/api/track/guest-booking", {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "15:00",
+                                               "players": 2, "phone": "98765 43210", "name": "Meera", "email": "meera@example.com"})
+        start = timezone.now() + timedelta(days=2)
+        b = Booking.objects.create(kind="game", game=self.game, guest_name="Meera S", guest_phone="+91 98765-43210",
+                                   start_at=start, end_at=start + timedelta(hours=1))
+        BookingPlayer.objects.create(booking=b, name="Kiran", phone="9123456789")
+        BookingPlayer.objects.create(booking=b, name="Meera", phone="919876543210")
+        BookingPlayer.objects.create(booking=b, name="No phone")
+        # a guest whose mobile belongs to a registered player is not repeated
+        Booking.objects.create(kind="game", game=self.game, guest_name="Pat again", guest_phone="9000000001",
+                               start_at=start, end_at=start + timedelta(hours=1))
+        Visitor.objects.create(visitor_id="v-google", browser_email="Solo@Gmail.com")
+        Visitor.objects.create(visitor_id="v-linked", browser_email="other@gmail.com", user=self.player)
+
+        rows = self.rows(self.login("boss@dqd.test"))
+        accounts = [r for r in rows if r["type"] == "account"]
+        guests = [r for r in rows if r["type"] == "guest"]
+        self.assertEqual(len(accounts), 2)  # super admin export includes staff
+        pat = next(r for r in accounts if r["id"] == str(self.player.id))
+        self.assertTrue(pat["name"].startswith("'="))  # formula injection guard
+        self.assertEqual(pat["phone"], "91 90000 00001")
+        self.assertEqual((pat["verified"], pat["sign_up_method"], pat["source"]), ("yes", "email", "account"))
+
+        self.assertEqual(len(guests), 3, guests)  # Meera (3 sources), Kiran, the Google visitor
+        meera = next(r for r in guests if r["phone"] == "91 98765 43210")
+        self.assertEqual(meera["email"], "meera@example.com")
+        self.assertEqual(meera["total_bookings"], "1")
+        self.assertEqual(meera["source"], "booking player; guest booking; WhatsApp request")
+        self.assertTrue(meera["first_seen"] and meera["last_seen"] and meera["last_booking"])
+        self.assertTrue(any(r["email"] == "solo@gmail.com" and r["source"] == "Google sign-in (visitor)" for r in guests))
+        self.assertFalse(any("Pat again" == r["name"] or r["email"] == "other@gmail.com" for r in guests))
+
+        entry = ActivityLog.objects.get(action="contacts_exported")
+        self.assertEqual((entry.meta["accounts"], entry.meta["guests"]), (2, 3))
+        self.assertNotIn("@", str(entry.meta))
+
+    def test_staff_with_users_permission_gets_players_only(self):
+        staff = User.objects.create_user(email="desk@dqd.test", password=self.password, first_name="Desk", role="admin",
+                                         permissions=["users"], is_verified=True)
+        rows = self.rows(self.login(staff.email))
+        self.assertEqual({r["role"] for r in rows if r["type"] == "account"}, {"user"})
+
+    def test_export_needs_users_permission(self):
+        self.assertIn(self.client.get("/api/admin/customers/export", **self.login("player@dqd.test")).status_code, (401, 403))
+        self.assertIn(self.client.get("/api/admin/customers/export").status_code, (401, 403))
+
+    def test_safe_cell(self):
+        from hub.services.contacts import safe_cell
+
+        for v in ("=1+1", "+cmd", "-2", "@SUM(A1)", "\tx"):
+            self.assertTrue(safe_cell(v).startswith("'"), v)
+        self.assertEqual(safe_cell("Asha"), "Asha")
+        self.assertEqual(safe_cell(-5), -5)  # real numbers stay numbers

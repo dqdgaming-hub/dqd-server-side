@@ -37,14 +37,23 @@ export function trackVisit() {
   api.post("/track/visit", { ...visitorContext(), referrer: ref }, { silent: true }).catch(() => {});
 }
 
-/** Decode the email inside a Google ID token (only used when the visitor taps "Use my Google email"). */
-export function emailFromGoogleCredential(credential) {
+/**
+ * Name and email inside a Google ID token. Google only issues one after the visitor chooses their account in
+ * Google's own prompt (One Tap / "Continue with Google"), or signs them in automatically if they approved this site before.
+ */
+export function profileFromGoogleCredential(credential) {
   try {
-    const payload = JSON.parse(atob(credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return payload.email || "";
+    const b64 = credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(Array.from(atob(b64), (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`).join(""));
+    const payload = JSON.parse(json);
+    return { email: payload.email_verified === false ? "" : String(payload.email || "").toLowerCase(), name: payload.name || "" };
   } catch {
-    return "";
+    return { email: "", name: "" };
   }
+}
+
+export function emailFromGoogleCredential(credential) {
+  return profileFromGoogleCredential(credential).email;
 }
 
 /** Report crashes and failed scripts to the activity log (at most 5 per page load, never personal data). */

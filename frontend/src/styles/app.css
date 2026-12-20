@@ -1829,6 +1829,23 @@ a.g-chip:hover { border-color: var(--primary); }
 .pd-line.click:hover { border-color: var(--line-strong); }
 .pd-line .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .online-t td { vertical-align: middle; }
+/* WhatsApp bookings (leads): one card per request */
+.lead-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.lead-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 0; }
+.lead-name { font-size: 19px; line-height: 1.15; overflow-wrap: anywhere; }
+.lead-want { padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+.lead-contact { display: flex; flex-direction: column; gap: 4px; font-size: 14px; min-width: 0; }
+.lead-email { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lead-email-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lead-email .pill { padding: 2px 8px; font-size: 11px; }
+.lead-account { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
+.lead-notes { margin: 0; padding: 8px 10px; border-left: 3px solid var(--line-strong); color: var(--text-2); font-size: 13.5px; white-space: pre-line; overflow-wrap: anywhere; }
+.lead-actions, .lead-templates { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.lead-templates { margin-top: 0; }
+@media (max-width: 720px) {
+  .lead-actions .btn, .lead-templates .btn, .lead-account { min-height: 44px; }
+  .lead-actions .btn { flex: 1 1 auto; justify-content: center; }
+}
 @media (max-width: 720px) {
   .pd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pd-grid { grid-template-columns: 1fr; }

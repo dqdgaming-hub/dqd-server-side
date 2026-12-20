@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import {
-  Activity, AlertTriangle, Cake, CalendarHeart, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Gauge, HardDrive, Mail, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, Trash2, Upload, Users, Wifi, XCircle,
+  Activity, AlertTriangle, Cake, CalendarHeart, CalendarPlus, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Gauge, HardDrive, Mail, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, StickyNote, Trash2, Upload, UserRound, Users, Wifi, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -11,9 +11,11 @@ import { Button, Empty, Field, Info, Modal, Segmented, Skeleton, StatusPill } fr
 import { api, API_URL, download } from "../../lib/api";
 import { LIMITS } from "../../lib/constants";
 import { useAuth, useToast } from "../../lib/context";
-import { bytes, fmtDate, fmtDateTime, fmtHour, inr, isoDate, timeAgo } from "../../lib/format";
+import { bytes, fmtDate, fmtDateTime, fmtHour, fmtTime, inr, isoDate, timeAgo } from "../../lib/format";
+import { prettyPhone } from "../../lib/phone";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
+import PersonDetail from "./PersonDetail";
 
 import Select, { Combobox } from "../../components/Select";
 /* ───────────────────────── closed today switch ───────────────────────── */
@@ -116,95 +118,248 @@ export function AdminLoyalty() {
   );
 }
 
-/* ───────────────────────── leads & visitors ───────────────────────── */
+/* ───────────────────────── WhatsApp bookings (guest leads) ───────────────────────── */
+const LEAD_STAGES = [
+  { value: "new", label: "New", tone: "ice" },
+  { value: "contacted", label: "Contacted", tone: "warn" },
+  { value: "converted", label: "Converted", tone: "success" },
+  { value: "lost", label: "Lost", tone: "danger" },
+];
+const STAGE = Object.fromEntries(LEAD_STAGES.map((s) => [s.value, s]));
+const EMAIL_SOURCE = { typed: "Typed", google: "Google", account: "Account" };
+
+function LeadStage({ stage }) {
+  const s = STAGE[stage] || STAGE.new;
+  return <span className={`pill ${s.tone}`}>{s.label}</span>;
+}
+
+function LeadContact({ l, onAccount }) {
+  const email = l.contact_email;
+  return (
+    <div className="lead-contact">
+      {l.phone ? <a className="auth-link mono" href={`tel:+${l.phone}`}>{prettyPhone(l.phone)}</a> : <span className="hint">No mobile</span>}
+      {email
+        ? <span className="lead-email"><span className="lead-email-text">{email}</span> {l.email_source && <span className="pill" title="Where this email came from">{EMAIL_SOURCE[l.email_source]}</span>}</span>
+        : <span className="hint">No email</span>}
+      {l.account && (onAccount
+        ? <button type="button" className="auth-link lead-account" onClick={() => onAccount(l.account.id)}><UserRound size={14} aria-hidden="true" /> {l.account.full_name}</button>
+        : <span className="hint"><UserRound size={14} style={{ verticalAlign: -2 }} aria-hidden="true" /> Account: {l.account.full_name}</span>)}
+    </div>
+  );
+}
+
+/** One tap: a real wa.me link (opens the app reliably on phones); the tap also logs it and marks the lead contacted. */
+function ReplyLink({ l, reply, onSent, className = "btn whatsapp sm", children }) {
+  const r = reply || l.replies?.[0];
+  if (!r) return null;
+  const sent = () => api.post(`/admin/leads/${l.id}/whatsapp`, { template: r.key }, { silent: true }).then((x) => onSent?.(x.data.lead)).catch(() => {});
+  return (
+    <a className={className} href={r.url} target="_blank" rel="noopener noreferrer" onClick={sent} aria-label={`WhatsApp ${l.name || "the guest"}: ${r.label}`}>
+      {children || <><MessageCircle size={15} /> Reply</>}
+    </a>
+  );
+}
+
+function LeadCard({ l, onOpen, onConvert, onSent, onAccount }) {
+  return (
+    <motion.article layout className="card lead-card">
+      <div className="row between" style={{ gap: 8, alignItems: "flex-start" }}>
+        <div style={{ minWidth: 0 }}>
+          <h3 className="lead-name">{l.name || l.account?.full_name || <span className="hint">No name given</span>}</h3>
+          <div className="hint">{l.ref} · {timeAgo(l.created_at)}</div>
+        </div>
+        <LeadStage stage={l.stage} />
+      </div>
+      <div className="lead-want">
+        <b>{l.item_title}</b>
+        <div className="hint">{l.date ? fmtDate(l.date, { weekday: "short", day: "numeric", month: "short" }) : "—"} · {l.time ? fmtTime(l.time) : "—"} · {l.players} {l.players === 1 ? "person" : "people"}</div>
+      </div>
+      <LeadContact l={l} onAccount={onAccount} />
+      {l.notes && <p className="lead-notes">{l.notes}</p>}
+      {l.booking && <span className="pill success" style={{ alignSelf: "flex-start" }}><CheckCircle2 size={13} /> Booking {l.booking}</span>}
+      <div className="lead-actions">
+        <ReplyLink l={l} onSent={onSent} />
+        {l.stage !== "converted" && <button type="button" className="btn primary sm" onClick={() => onConvert(l)}><CalendarPlus size={15} /> Convert</button>}
+        <button type="button" className="btn sm" onClick={() => onOpen(l)}><StickyNote size={15} /> Notes &amp; status</button>
+      </div>
+    </motion.article>
+  );
+}
+
+function LeadDetail({ lead, onClose, onChanged, onConvert, onAccount }) {
+  const toast = useToast();
+  const [notes, setNotes] = useState(lead?.notes || "");
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState({});
+  useEffect(() => { setNotes(lead?.notes || ""); setErr({}); }, [lead?.id]); // eslint-disable-line
+  if (!lead) return null;
+  const patch = async (body, what) => {
+    setBusy(what); setErr({});
+    try {
+      const r = await api.patch(`/admin/leads/${lead.id}`, body);
+      onChanged(r.data);
+      toast.ok(what === "notes" ? "Note saved" : `Marked as ${STAGE[r.data.stage].label.toLowerCase()}`);
+    } catch (e) {
+      const f = Object.fromEntries(Object.entries(e.fields || {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+      setErr(f);
+      if (!f.notes && !f.stage) toast.error(e.message);
+    } finally { setBusy(""); }
+  };
+  const converted = lead.stage === "converted";
+  return (
+    <Modal open onClose={onClose} title={lead.name || lead.account?.full_name || "WhatsApp request"} subtitle={`${lead.ref} · ${lead.item_title}`} icon={<MessageCircle size={18} />}
+      footer={<>
+        <button type="button" className="btn ghost" onClick={onClose}>Close</button>
+        {!converted && <Button className="primary" onClick={() => { onClose(); onConvert(lead); }}><CalendarPlus size={16} /> Convert to booking</Button>}
+      </>}>
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="card" style={{ padding: 12, background: "var(--surface-2)" }}>
+          <b>{lead.item_title}</b>
+          <div className="hint">{lead.date ? fmtDate(lead.date, { weekday: "long", day: "numeric", month: "long" }) : "—"} · {lead.time ? fmtTime(lead.time) : "—"} · {lead.players} {lead.players === 1 ? "person" : "people"}</div>
+          <div style={{ marginTop: 8 }}><LeadContact l={lead} onAccount={onAccount} /></div>
+          <div className="hint" style={{ marginTop: 8 }}>Sent {fmtDateTime(lead.created_at)} from {[lead.device_type, lead.os, lead.browser].filter(Boolean).join(" · ") || "an unknown device"}{lead.handled_by ? ` · last handled by ${lead.handled_by}` : ""}</div>
+        </div>
+
+        <Field label="Status" error={err.stage} info={converted ? "Converted requests already have a booking. Cancel the booking from Bookings if plans change." : "New → Contacted happens automatically when you reply on WhatsApp."}>
+          {converted ? <div><LeadStage stage="converted" /> {lead.booking && <span className="hint">Booking {lead.booking}</span>}</div> : (
+            <div style={{ overflowX: "auto", maxWidth: "100%" }}>
+              <Segmented value={lead.stage} onChange={(v) => v !== lead.stage && patch({ stage: v }, "stage")} layoutId="leadstage"
+                options={LEAD_STAGES.filter((s) => s.value !== "converted").map((s) => ({ value: s.value, label: s.label }))} />
+            </div>
+          )}
+        </Field>
+
+        {lead.replies?.length > 0 && (
+          <Field label="Reply on WhatsApp" info="Opens WhatsApp with the message filled in. You can edit it before sending.">
+            <div className="lead-templates">
+              {lead.replies.map((r) => (
+                <ReplyLink key={r.key} l={lead} reply={r} onSent={onChanged} className="btn sm"><MessageCircle size={14} /> {r.label}</ReplyLink>
+              ))}
+            </div>
+          </Field>
+        )}
+
+        <Field label="Notes" error={err.notes} hint="Only staff see these.">
+          <textarea className="textarea" rows={3} maxLength={2000} value={notes} placeholder="e.g. Wants the corner screen, will confirm by 6 PM" onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <Button className="sm" loading={busy === "notes"} disabled={notes === (lead.notes || "")} onClick={() => patch({ notes }, "notes")}><Save size={14} /> Save note</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function AdminLeads() {
   const toast = useToast();
-  const [tab, setTab] = useState("pending");
+  const { can } = useAuth();
+  const [tab, setTab] = useState("new");
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [confirmErr, setConfirmErr] = useState({});
+  const [detail, setDetail] = useState(null);
+  const [person, setPerson] = useState(null);
   const [busy, setBusy] = useState(false);
   useSeo({ title: "WhatsApp bookings", noindex: true });
   const load = useCallback(() => {
     setData(null);
     const url = tab === "visitors" ? "/admin/visitors" : "/admin/leads";
-    api.get(url, { params: { q, limit: 100, status: tab === "visitors" ? undefined : tab } }).then((r) => setData(r.data)).catch(() => setData({ results: [], count: 0 }));
+    api.get(url, { params: { q: q.trim() || undefined, limit: 100, stage: tab === "visitors" || tab === "all" ? undefined : tab } })
+      .then((r) => setData((d) => ({ ...r.data, counts: r.data.counts || d?.counts })))
+      .catch((e) => setData({ results: [], count: 0, error: e.message }));
   }, [tab, q]);
-  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
-  const open = (l) => setConfirm({ lead: l, date: l.date, time: l.time, hours: 1, players: l.players, name: "", phone: l.phone || "", email: l.email || l.browser_email || "" });
-  const doConfirm = async () => {
-    setBusy(true);
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+  // Update one lead in place (after a reply, a status change or a note) and keep the counters right.
+  const changed = (lead) => {
+    setData((d) => {
+      if (!d?.results) return d;
+      const old = d.results.find((x) => x.id === lead.id);
+      const counts = d.counts && old && old.stage !== lead.stage ? { ...d.counts, [old.stage]: d.counts[old.stage] - 1, [lead.stage]: d.counts[lead.stage] + 1 } : d.counts;
+      return { ...d, counts, results: d.results.map((x) => (x.id === lead.id ? lead : x)) };
+    });
+    setDetail((x) => (x && x.id === lead.id ? lead : x));
+  };
+  const onAccount = can("users") ? setPerson : null;
+  const open = (l) => {
+    setConfirmErr({});
+    setConfirm({ lead: l, date: l.date || "", time: l.time || "", hours: 1, players: l.players, name: l.name || l.account?.full_name || "", phone: l.phone ? prettyPhone(l.phone) : l.account?.phone ? prettyPhone(l.account.phone) : "", email: l.contact_email || l.account?.email || "" });
+  };
+  const doConfirm = async (e) => {
+    e?.preventDefault();
+    setBusy(true); setConfirmErr({});
     try {
       const { lead, ...body } = confirm;
       const r = await api.post(`/admin/leads/${lead.id}/confirm`, body);
-      toast.ok(`Booked ${r.data.booking.code}${r.data.booking.user ? ` for ${r.data.booking.user.full_name}` : ""} — ticket emailed if an email was given.`);
+      toast.ok(`Booked ${r.data.booking.code}${r.data.booking.user ? ` for ${r.data.booking.user.full_name}` : ""}. Ticket emailed if an email was given.`);
       setConfirm(null);
       load();
-    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+    } catch (ex) {
+      const f = Object.fromEntries(Object.entries(ex.fields || {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+      setConfirmErr(f);
+      if (!Object.keys(f).some((k) => ["date", "time", "hours", "players", "name", "phone", "email"].includes(k))) toast.error(ex.message);
+    } finally { setBusy(false); }
   };
-  const reject = async (l) => {
-    if (!confirm && !window.confirm("Mark this WhatsApp request as not going ahead?")) return;
-    try { await api.post(`/admin/leads/${l.id}/reject`); toast.ok("Marked as rejected"); load(); } catch (e) { toast.error(e.message); }
-  };
+  const c = data?.counts;
+  const label = (s) => (c && c[s.value] != null ? `${s.label} (${c[s.value]})` : s.label);
+  const cf = (k) => ({ value: confirm?.[k] ?? "", onChange: (e) => { setConfirm({ ...confirm, [k]: e.target.value }); setConfirmErr((x) => ({ ...x, [k]: undefined })); } });
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <div className="row wrap between">
+      <div className="toolbar">
         <div style={{ overflowX: "auto", maxWidth: "100%" }}>
           <Segmented value={tab} onChange={setTab} layoutId="leadtab" options={[
-            { value: "pending", label: "Waiting" }, { value: "confirmed", label: "Confirmed" }, { value: "rejected", label: "Rejected" }, { value: "visitors", label: "Visitors" },
+            ...LEAD_STAGES.map((s) => ({ value: s.value, label: label(s) })), { value: "all", label: "All" }, { value: "visitors", label: "Visitors" },
           ]} />
         </div>
-        {tab !== "visitors" && <div className="input-wrap" style={{ width: 280, maxWidth: "100%" }}><Search size={17} /><input className="input" placeholder="Phone, email, game, IP" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
-      </div>
-      <p className="hint">
-        <Info>When someone books without signing in, we save the request with their device details and, if they allowed it, the email of the Google account signed in to their browser. Nothing is booked until you confirm it here.</Info>{" "}
-        {tab === "pending" ? "Requests sent from “Book without sign in”. Chat on WhatsApp, then press Confirm to add it to the booking table." : tab === "visitors" ? "Devices that visited the site, newest first." : "Handled requests."}
-      </p>
-      {!data ? <Skeleton h={240} /> : !data.results.length ? <Empty icon="Inbox" title="Nothing here yet" /> : tab !== "visitors" ? (
-        <div className="table-wrap"><table className="t">
-          <thead><tr><th>Wanted</th><th>Contact</th><th className="hide-sm">Device</th><th className="hide-sm">When</th><th /></tr></thead>
-          <tbody>{data.results.map((l) => (
-            <tr key={l.id}>
-              <td><b>{l.item_title}</b><div className="hint">{fmtDate(l.date)} · {l.time} · {l.players} people</div>{l.booking && <span className="pill mint" style={{ marginTop: 4 }}>Booking created</span>}</td>
-              <td>{l.phone ? `+${l.phone}` : <span className="hint">No mobile</span>}<div className="hint">{l.email || l.browser_email || "—"}{l.browser_email && !l.email ? " (browser)" : ""}</div></td>
-              <td className="hide-sm">{l.device_type} · {l.os}<div className="hint">{l.browser} · {l.ip}</div></td>
-              <td className="hide-sm hint">{timeAgo(l.created_at)}</td>
-              <td style={{ whiteSpace: "nowrap" }}>
-                {l.phone && <a className="btn icon sm whatsapp" href={`https://wa.me/${l.phone}`} target="_blank" rel="noopener noreferrer" aria-label="Open WhatsApp chat"><MessageCircle size={14} /></a>}{" "}
-                {l.status === "pending" && <><Button className="sm primary" onClick={() => open(l)}><CheckCircle2 size={14} /> Confirm</Button>{" "}<button className="btn sm ghost" onClick={() => reject(l)}>Reject</button></>}
-              </td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      ) : (
-        <div className="table-wrap"><table className="t">
-          <thead><tr><th>Device</th><th>Network</th><th className="hide-sm">Account / email</th><th>Visits</th><th className="hide-sm">Last seen</th></tr></thead>
-          <tbody>{data.results.map((v) => (
-            <tr key={v.id}>
-              <td><b>{v.device_type}</b> {v.device}<div className="hint">{v.os} · {v.browser} · {v.screen}</div></td>
-              <td className="mono">{v.ip}<div className="hint">{v.timezone} · {v.language}</div></td>
-              <td className="hide-sm">{v.user ? v.user.full_name : "Guest"}<div className="hint">{v.browser_email || v.user?.email || ""}</div></td>
-              <td className="mono">{v.visits}</td>
-              <td className="hide-sm hint">{timeAgo(v.updated_at)}<div>{v.last_path}</div></td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Confirm WhatsApp booking" subtitle={confirm?.lead.item_title}
-        footer={<><button className="btn ghost" onClick={() => setConfirm(null)}>Cancel</button><Button className="primary" loading={busy} onClick={doConfirm}><CheckCircle2 size={16} /> Add to bookings</Button></>}>
-        {confirm && (
-          <div className="form-grid">
-            <Field label="Date"><input className="input" type="date" value={confirm.date || ""} onChange={(e) => setConfirm({ ...confirm, date: e.target.value })} /></Field>
-            <Field label="Start time"><input className="input" type="time" value={confirm.time || ""} onChange={(e) => setConfirm({ ...confirm, time: e.target.value })} /></Field>
-            <Field label="Hours" info="How long they'll play (games and screening space)."><input className="input" type="number" min={1} max={12} value={confirm.hours} onChange={(e) => setConfirm({ ...confirm, hours: e.target.value })} /></Field>
-            <Field label="People"><input className="input" type="number" min={1} max={50} value={confirm.players} onChange={(e) => setConfirm({ ...confirm, players: e.target.value })} /></Field>
-            <Field label="Customer name"><input className="input" placeholder="As given on WhatsApp" value={confirm.name} onChange={(e) => setConfirm({ ...confirm, name: e.target.value })} /></Field>
-            <Field label="Mobile" info="If it matches a registered player, the booking and loyalty points go to their account."><input className="input" value={confirm.phone} onChange={(e) => setConfirm({ ...confirm, phone: e.target.value })} /></Field>
-            <Field label="Email (for the e-ticket)" className="full"><input className="input" type="email" value={confirm.email} onChange={(e) => setConfirm({ ...confirm, email: e.target.value })} /></Field>
-            <p className="hint full">The booking is created as <b>approved</b> (you've already confirmed it in the chat) and the PDF ticket is emailed if an email is set.</p>
+        {tab !== "visitors" && (
+          <div className="input-wrap toolbar-search"><Search size={17} />
+            <input className="input" type="search" aria-label="Search WhatsApp requests" placeholder="Name, mobile, email, game or ref (L12)" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         )}
+      </div>
+      <p className="hint">
+        <Info>Requests sent with “Book on WhatsApp”. The email shows where it came from: typed in the form, the Google account the visitor chose, or their DQD account. Nothing is booked until you convert it.</Info>{" "}
+        {tab === "visitors" ? "Devices that visited the site, newest first." : "Reply on WhatsApp in one tap, then convert the request into a booking once it's agreed."}
+      </p>
+      {!data ? <Skeleton h={240} /> : data.error ? <Empty icon="Ghost" title="Couldn't load the requests" action={<button className="btn" onClick={load}><RefreshCcw size={15} /> Try again</button>}>{data.error}</Empty>
+        : !data.results.length ? <Empty icon="Inbox" title={q ? "No requests match your search" : tab === "new" ? "No new requests" : "Nothing here yet"}>{q ? "Try a mobile number, name or ref like L12." : null}</Empty>
+          : tab !== "visitors" ? (
+            <div className="lead-grid">
+              {data.results.map((l) => <LeadCard key={l.id} l={l} onOpen={setDetail} onConvert={open} onSent={changed} onAccount={onAccount} />)}
+            </div>
+          ) : (
+            <div className="table-wrap"><table className="t">
+              <thead><tr><th>Device</th><th>Network</th><th className="hide-sm">Account / email</th><th>Visits</th><th className="hide-sm">Last seen</th></tr></thead>
+              <tbody>{data.results.map((v) => (
+                <tr key={v.id}>
+                  <td><b>{v.device_type}</b> {v.device}<div className="hint">{v.os} · {v.browser} · {v.screen}</div></td>
+                  <td className="mono">{v.ip}<div className="hint">{v.timezone} · {v.language}</div></td>
+                  <td className="hide-sm">{v.user ? v.user.full_name : "Guest"}<div className="hint">{v.browser_email || v.user?.email || ""}</div></td>
+                  <td className="mono">{v.visits}</td>
+                  <td className="hide-sm hint">{timeAgo(v.updated_at)}<div>{v.last_path}</div></td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+      {detail && <LeadDetail lead={detail} onClose={() => setDetail(null)} onChanged={changed} onConvert={open} onAccount={onAccount} />}
+      <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Convert to booking" subtitle={confirm ? `${confirm.lead.ref} · ${confirm.lead.item_title}` : ""}
+        footer={<><button type="button" className="btn ghost" onClick={() => setConfirm(null)}>Cancel</button><Button type="submit" form="lead-convert" className="primary" loading={busy}><CheckCircle2 size={16} /> Add to bookings</Button></>}>
+        {confirm && (
+          <form id="lead-convert" className="form-grid" onSubmit={doConfirm} noValidate>
+            {confirm.lead.kind !== "event" && <>
+              <Field label="Date" error={confirmErr.date}><input className="input" type="date" {...cf("date")} /></Field>
+              <Field label="Start time" error={confirmErr.time}><input className="input" type="time" {...cf("time")} /></Field>
+              <Field label="Hours" error={confirmErr.hours} info="How long they'll play (games and screening space)."><input className="input" type="number" inputMode="numeric" min={1} max={12} {...cf("hours")} /></Field>
+            </>}
+            <Field label="People" error={confirmErr.players}><input className="input" type="number" inputMode="numeric" min={1} max={50} {...cf("players")} /></Field>
+            <Field label="Customer name" error={confirmErr.name}><input className="input" autoComplete="off" placeholder="As given on WhatsApp" {...cf("name")} /></Field>
+            <Field label="Mobile" error={confirmErr.phone} info="If it matches a registered player, the booking and loyalty points go to their account."><input className="input" type="tel" inputMode="tel" autoComplete="off" {...cf("phone")} /></Field>
+            <Field label="Email (for the e-ticket)" className="full" error={confirmErr.email}><input className="input" type="email" autoComplete="off" {...cf("email")} /></Field>
+            <p className="hint full">{confirm.lead.account ? <>Goes to <b>{confirm.lead.account.full_name}</b>'s account (they sent it signed in). </> : null}The booking is created as <b>approved</b> (you've agreed it in the chat) and the PDF ticket is emailed if an email is set.</p>
+          </form>
+        )}
       </Modal>
+      <PersonDetail id={person} onClose={() => setPerson(null)} />
     </div>
   );
 }

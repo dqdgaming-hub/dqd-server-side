@@ -83,7 +83,7 @@ export function TermsPage() {
 
 export function PrivacyPage() {
   return (
-    <Doc title="Privacy policy" draft updated="6 December 2026"
+    <Doc title="Privacy policy" draft updated="20 December 2026"
       seo={{ title: "Privacy Policy", description: "What DQD Gaming Hub collects when you browse, sign up, sign in with Google, book or use loyalty points, and why." }}
       intro={`This explains, in plain English, what ${BRAND.name} collects when you use this website and why. We never sell your data.`}
       sections={[
@@ -100,13 +100,14 @@ export function PrivacyPage() {
           "A one-time code sent to your email to confirm it's you.",
         ], "Your date of birth is used for your birthday treat and birthday wishes."]],
         ["When you sign in with Google", ["If you choose Google sign-in, Google shares your name, email address and whether that email is verified. We don't receive your Google password or contacts. Google's own privacy policy applies to your Google account.",
-          "On the WhatsApp booking form, “Use my Google email” fills in only the email address Google shares with your consent."]],
+          "On the “Book on WhatsApp” form, if Google sign-in is set up, Google may show its own one-tap prompt. If you previously chose to share your Google account with this site, Google may sign you in automatically and show a “Signing you in” notice. Either way, we receive only your name and email address. We use them to fill the form and keep the email with your request, marked as coming from Google. You can close the prompt, clear the email field, or type a different one. You can stop automatic sign-in in your Google account settings.",
+          "The email field also works with your browser's own autofill, which you control. We don't use hidden fields, read saved passwords, or try to identify you from your device."]],
         ["When you book", [[
           "What you booked (game, event, combo or space), date, time, number of players and optional player names.",
           "Your mobile and email, so we can confirm the booking and send your e-ticket.",
           "A QR code on your e-ticket. It holds a signed booking reference (no personal details), which staff scan to check you in.",
           "A private ticket link that we may send you on WhatsApp.",
-          "“Book on WhatsApp” without an account: your mobile, optional email and chosen slot. The chat itself happens in WhatsApp, under WhatsApp's own privacy policy.",
+          "“Book on WhatsApp”: your name (optional), mobile, optional email, the slot you chose and the device details listed above. If you're signed in, we link the request to your account. Staff use it to reply on WhatsApp, may add notes and a status, and turn it into a booking once you agree. The chat itself happens in WhatsApp, under WhatsApp's own privacy policy.",
         ]]],
         ["Loyalty points", ["We keep your points balance and history: points earned on completed bookings, points used on bookings, bonus or birthday points from staff, and any reversals. Staff may send you a WhatsApp message when your points change. Points have no cash value, and there is no stored money or payment card on this site."]],
         ["Sign-ins and activity logs", ["For your security we record sign-ins (device, IP address, time) and keep a log of actions on the site, such as bookings, profile changes, failed sign-ins and errors. Staff with permission can see these logs. Every staff action is logged too."]],
@@ -117,9 +118,10 @@ export function PrivacyPage() {
           "Arcade: your high scores, wins and sound on/off stay in your browser. The games run on your device and send nothing to us.",
           "Parannu Adikkada! (the arcade game for up to 6 phones): only when you host or join a game, your browser contacts PeerJS, a free outside matchmaking service, which sees the 4-letter game code and your IP address so the phones can find each other. A Google server may help the phones find a direct route. During a match your phone sends its moves to the host's phone (directly, or through PeerJS's relay when a direct link isn't possible), and the host's phone passes them on to the other players, so phones in the game can see each other's IP address. Players are shown only by colour. Nothing goes to DQD, and practice against the CPU uses no network.",
           "Analytics: none is installed today. If we add analytics, it will load only after you accept.",
-          "Google services: the map on the Contact and Reviews pages and the Google sign-in button load from Google, which may set its own cookies.",
+          "Google services: the map on the Contact and Reviews pages, the Google sign-in button and Google's one-tap sign-in prompt load from Google, which may set its own cookies.",
         ], "You can change your choice anytime with “Cookie settings” in the footer."]],
-        ["How we use it", ["To run bookings and tickets, award points, send service emails and notifications, celebrate birthdays, keep the venue and site safe, and improve the site. Staff may also send occasional offers and announcements to players. Ask us and we'll stop."]],
+        ["How we use it", ["To run bookings and tickets, award points, send service emails and notifications, celebrate birthdays, keep the venue and site safe, and improve the site. Staff may also send occasional offers and announcements to players. Ask us and we'll stop.",
+          "Staff with access to customers can download a contact list (a spreadsheet file) with the details of registered players, and the name, mobile and email of people who booked or asked to book without an account. It's used only to contact customers about their bookings and DQD news. The download is recorded in our activity log."]],
         ["Who we share it with", ["Only providers that help us run the service: email delivery (Resend), website hosting (Netlify) and our server host. Plus Google and WhatsApp when you choose to use them, PeerJS when you host or join an online arcade game, or authorities when the law requires it. We don't sell or rent your data."]],
         ["How long we keep it", [[
           "Account and booking records: while your account is active, and as long as accounting rules require.",

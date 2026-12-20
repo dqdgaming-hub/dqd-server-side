@@ -391,10 +391,27 @@ class VisitorSerializer(serializers.ModelSerializer):
 class GuestLeadSerializer(PublicId, serializers.ModelSerializer):
     booking = serializers.SlugRelatedField(slug_field="code", read_only=True)
     handled_by = serializers.CharField(source="handled_by.full_name", default=None, read_only=True)
+    stage = serializers.CharField(read_only=True)
+    ref = serializers.SerializerMethodField()
+    contact_email = serializers.CharField(read_only=True)
+    account = serializers.SerializerMethodField()
+    replies = serializers.SerializerMethodField()
 
     class Meta:
         model = m.GuestLead
-        exclude = ["uid", "visitor"]
+        exclude = ["uid", "visitor", "user"]
+
+    def get_replies(self, x):
+        from hub.services.leads import replies
+
+        return replies(x)
+
+    def get_ref(self, x):
+        return f"L{x.id}"
+
+    def get_account(self, x):
+        u = x.user
+        return {"id": str(u.id), "full_name": u.full_name, "email": u.email, "phone": u.phone} if u else None
 
 
 class ActivityLogSerializer(serializers.ModelSerializer):
