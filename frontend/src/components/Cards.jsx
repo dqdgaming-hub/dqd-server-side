@@ -6,6 +6,7 @@ import BookingFlow from "../booking/BookingFlow";
 import { BOOKING_MAX_PLAYERS, THEATRE } from "../lib/constants";
 import { useAuth } from "../lib/context";
 import { clean, DAYS, fmtDate, fmtMinutes, fmtTime, inr } from "../lib/format";
+import { trackItemView } from "../lib/visitor";
 import ShareSheet from "./ShareSheet";
 import { WhatsApp } from "./Social";
 import { useWhatsAppBooking } from "./WhatsAppBook";
@@ -19,6 +20,7 @@ export function useBooker() {
   const [share, setShare] = useState(null);
   const wa = useWhatsAppBooking();
   const open = (kind, item, { guest } = {}) => {
+    trackItemView(kind, item?.id); // admin view counts: games and events only, after cookie consent only
     if (kind === "space") { wa.open(kind, item); return; }
     if (user?.role === "user" && !guest) nav(`/dashboard/book?kind=${kind}&id=${item.id}`);
     else setBook({ kind, item });

@@ -403,6 +403,27 @@ class ActivityLogSerializer(serializers.ModelSerializer):
         fields = ["id", "created_at", "actor", "actor_label", "action", "category", "target", "meta", "ip", "user_agent", "level"]
 
 
+class ErrorReportSerializer(serializers.ModelSerializer):
+    user = serializers.SerializerMethodField()
+    resolved_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = m.ErrorReport
+        fields = ["id", "created_at", "last_seen_at", "source", "occurrences", "path", "method", "status", "exc_type", "message",
+                  "user", "user_agent", "release", "resolved", "resolved_at", "resolved_by"]
+
+    def get_user(self, o):
+        return {"id": str(o.user_id), "name": o.user.full_name, "role": o.user.role} if o.user_id and o.user else None
+
+    def get_resolved_by(self, o):
+        return o.resolved_by.full_name if o.resolved_by_id and o.resolved_by else ""
+
+
+class ErrorReportDetailSerializer(ErrorReportSerializer):
+    class Meta(ErrorReportSerializer.Meta):
+        fields = ErrorReportSerializer.Meta.fields + ["traceback"]
+
+
 class FinanceSerializer(PublicId, AuditMixin, serializers.ModelSerializer):
     class Meta:
         model = m.FinanceEntry

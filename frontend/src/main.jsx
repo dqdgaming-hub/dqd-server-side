@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { AuthProvider, SiteProvider, ThemeProvider, ToastProvider } from "./lib/context";
 import { reportErrors } from "./lib/visitor";
 import "./styles/app.css";
@@ -16,7 +17,10 @@ createRoot(document.getElementById("root")).render(
             <AuthProvider>
               {/* Honour the OS "reduce motion" setting for every Framer Motion animation. */}
               <MotionConfig reducedMotion="user">
-                <App />
+                {/* A crash while drawing a page shows a friendly screen and is reported to Vitals → Crash reports. */}
+                <ErrorBoundary>
+                  <App />
+                </ErrorBoundary>
               </MotionConfig>
             </AuthProvider>
           </SiteProvider>
@@ -26,7 +30,7 @@ createRoot(document.getElementById("root")).render(
   </StrictMode>
 );
 
-// Browser crashes are recorded in Activity logs (signed-in users and visitors alike).
+// Browser crashes (window.onerror, unhandled promise rejections) go to Vitals → Crash reports and Activity logs.
 if (import.meta.env.PROD) reportErrors();
 
 // Installable app: register the service worker in production builds only (never during `npm run dev`).

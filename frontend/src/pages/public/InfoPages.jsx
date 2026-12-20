@@ -83,15 +83,16 @@ export function TermsPage() {
 
 export function PrivacyPage() {
   return (
-    <Doc title="Privacy policy" draft updated="6 December 2026"
+    <Doc title="Privacy policy" draft updated="20 December 2026"
       seo={{ title: "Privacy Policy", description: "What DQD Gaming Hub collects when you browse, sign up, sign in with Google, book or use loyalty points, and why." }}
       intro={`This explains, in plain English, what ${BRAND.name} collects when you use this website and why. We never sell your data.`}
       sections={[
         ["When you browse (no account needed)", [[
           "A random visitor ID saved in your browser (only if you accept on the cookie banner), so we can count visits and link a visitor's actions together.",
           "The pages you open, the site you came from, your screen size, language and time zone (again, only after you accept).",
+          "How often each page, game and event is opened, as daily totals with no link to you (only after you accept). Opening the same game or event again within 30 minutes counts once.",
           "Your IP address, device type, browser and operating system. These are recorded with every request for security, abuse prevention and fixing errors, whatever you choose on the banner.",
-          "Crash reports from your browser (the error message and page, never what you typed).",
+          "Crash reports when this website or our server hits an error: the error message, a technical trace, the page, the time, your browser type and, if you're signed in, which account. Never what you typed, passwords, codes or payment details.",
         ]]],
         ["When you create an account", [[
           "First and last name, email, mobile number, gender and date of birth.",
@@ -124,6 +125,8 @@ export function PrivacyPage() {
         ["How long we keep it", [[
           "Account and booking records: while your account is active, and as long as accounting rules require.",
           "Page-view logs: 90 days. Email delivery logs: 90 days.",
+          "Daily view totals for pages, games and events (no personal details): about 13 months.",
+          "Crash reports: only the latest 500 are kept; fixed ones are deleted after 90 days.",
           "Anonymous visitor records: up to 1 year after the last visit.",
           "Sign-in codes: deleted a day after they expire.",
         ]]],

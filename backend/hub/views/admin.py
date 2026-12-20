@@ -1059,51 +1059,168 @@ def finance_summary(request):
 
 
 # ───────────────────────── dashboard ─────────────────────────
+def _daily(qs, field, start, days, agg=None, key="n"):
+    """[{date, <key>}] for `days` days from `start`, counting (or summing `agg`) rows of qs by the date of `field`."""
+    rows = qs.filter(**{f"{field}__date__gte": start}).annotate(d=TruncDate(field)).values("d").annotate(v=agg or Count("id"))
+    by_day = {r["d"]: r["v"] for r in rows}
+    return [{"date": (start + timedelta(days=i)).isoformat(), key: float(by_day.get(start + timedelta(days=i)) or 0) if agg else
+             by_day.get(start + timedelta(days=i), 0)} for i in range(days)]
+
+
 @api_view(["GET"])
 @permission_classes([feature("dashboard")])
 def dashboard(request):
+    """Business overview. Sections that belong to another admin section (revenue, visitors, leads, loyalty, feedback,
+    messages, activity logs, crash reports) are only included for staff who can open that section."""
+    can = request.user.has_feature
     now = timezone.now()
     today = timezone.localdate()
     B = m.Booking.objects
     active = ["pending", "approved", "checked_in", "completed"]
     d30 = today - timedelta(days=29)
+    since7 = now - timedelta(days=7)
+    since30 = now - timedelta(days=30)
     per_day = {r["d"]: r for r in B.filter(start_at__date__gte=d30, status__in=active).annotate(d=TruncDate("start_at"))
                .values("d").annotate(n=Count("id"), rev=Sum("total"))}
     trend = [{"date": (d30 + timedelta(days=i)).isoformat(), "bookings": per_day.get(d30 + timedelta(days=i), {}).get("n", 0),
-              "revenue": float(per_day.get(d30 + timedelta(days=i), {}).get("rev") or 0)} for i in range(30)]
+              **({"revenue": float(per_day.get(d30 + timedelta(days=i), {}).get("rev") or 0)} if can("finance") else {})} for i in range(30)]
     today_qs = B.filter(start_at__date=today, status__in=active)
     screens = m.Screen.objects.filter(status="active").count()
+    from hub.services import visits
     from hub.services.booking import opening_hours
 
     oh, ch = opening_hours()
     open_hours = ch - oh
     booked_hours = sum(b.hours for b in today_qs.exclude(screen=None))
     month_start = today.replace(day=1)
-    return Response({
-        "kpis": {
-            "today_bookings": today_qs.count(),
-            "pending": B.filter(status="pending").count(),
-            "checked_in_today": B.filter(checked_in_at__date=today).count(),
-            "month_revenue": B.filter(payment_status="paid", start_at__date__gte=month_start).aggregate(t=PAID_SUM)["t"] or 0,
-            "month_bookings": B.filter(start_at__date__gte=month_start, status__in=active).count(),
-            "customers": m.User.objects.filter(role="user").count(),
-            "new_customers_7d": m.User.objects.filter(role="user", created_at__gte=now - timedelta(days=7)).count(),
-            "leads_7d": m.GuestLead.objects.filter(created_at__gte=now - timedelta(days=7)).count(),
-            "visitors_7d": m.Visitor.objects.filter(updated_at__gte=now - timedelta(days=7)).count(),
-            "occupancy_today": round(booked_hours / (screens * open_hours) * 100, 1) if screens else 0,
-            "active_screens": screens,
-            "games": m.Game.objects.filter(status="active").count(),
-            "upcoming_events": m.Event.objects.filter(status="active", date__gte=today).count(),
-        },
+    kpis = {
+        "today_bookings": today_qs.count(),
+        "pending": B.filter(status="pending").count(),
+        "checked_in_today": B.filter(checked_in_at__date=today).count(),
+        "month_bookings": B.filter(start_at__date__gte=month_start, status__in=active).count(),
+        "occupancy_today": round(booked_hours / (screens * open_hours) * 100, 1) if screens and open_hours else 0,
+        "active_screens": screens,
+        "games": m.Game.objects.filter(status="active").count(),
+        "upcoming_events": m.Event.objects.filter(status="active", date__gte=today).count(),
+    }
+    made = B.all()
+    data = {
+        "generated_at": now,
+        "kpis": kpis,
         "trend": trend,
         "by_kind": list(B.filter(start_at__date__gte=d30, status__in=active).values("kind").annotate(n=Count("id"))),
         "by_status": list(B.filter(start_at__date__gte=d30).values("status").annotate(n=Count("id"))),
-        "top_games": list(B.filter(kind="game", status__in=active).values("game__title").annotate(n=Count("id"), rev=Sum("total")).order_by("-n")[:6]),
+        "top_games": list(B.filter(kind="game", status__in=active).values("game__title").annotate(n=Count("id")).order_by("-n")[:6]),
         "peak_hours": list(B.filter(start_at__date__gte=d30, status__in=active).annotate(h=ExtractHour("start_at")).values("h").annotate(n=Count("id")).order_by("h")),
-        "devices": list(m.Visitor.objects.values("device_type").annotate(n=Count("id")).order_by("-n")),
-        "upcoming": s.BookingSerializer(_bookings_qs().filter(start_at__gte=now, status__in=["pending", "approved"]).order_by("start_at")[:8], many=True).data,
-        "recent_activity": s.ActivityLogSerializer(m.ActivityLog.objects.all()[:15], many=True).data,
-    })
+        # Bookings made (by the day they were made, any status): today, last 7 days and the 7 days before.
+        "bookings": {
+            "made_today": made.filter(created_at__date=today).count(),
+            "made_7d": made.filter(created_at__gte=since7).count(),
+            "made_prev_7d": made.filter(created_at__gte=since7 - timedelta(days=7), created_at__lt=since7).count(),
+            "by_status_7d": list(made.filter(created_at__gte=since7).values("status").annotate(n=Count("id")).order_by("-n")),
+            "by_kind_7d": list(made.filter(created_at__gte=since7).values("kind").annotate(n=Count("id")).order_by("-n")),
+        },
+    }
+    if can("bookings"):
+        data["upcoming"] = s.BookingSerializer(_bookings_qs().filter(start_at__gte=now, status__in=["pending", "approved"]).order_by("start_at")[:8], many=True).data
+    if can("finance"):
+        paid = B.filter(payment_status="paid")
+        kpis["month_revenue"] = paid.filter(start_at__date__gte=month_start).aggregate(t=PAID_SUM)["t"] or 0
+        data["revenue"] = {
+            "today": paid.filter(start_at__date=today).aggregate(t=PAID_SUM)["t"] or 0,
+            "d7": paid.filter(start_at__date__gte=today - timedelta(days=6), start_at__date__lte=today).aggregate(t=PAID_SUM)["t"] or 0,
+            "d30": paid.filter(start_at__date__gte=d30, start_at__date__lte=today).aggregate(t=PAID_SUM)["t"] or 0,
+            "month": kpis["month_revenue"],
+            "unpaid_due": B.filter(payment_status="unpaid", status__in=["approved", "checked_in", "completed"],
+                                   start_at__date__lte=today).aggregate(t=Sum("total"))["t"] or 0,
+            "daily": _daily(paid, "start_at", d30, 30, agg=PAID_SUM, key="revenue"),
+        }
+    if can("users"):
+        players = m.User.objects.filter(role="user")
+        kpis["customers"] = players.count()
+        kpis["new_customers_7d"] = players.filter(created_at__gte=since7).count()
+        data["signups"] = {
+            "today": players.filter(created_at__date=today).count(), "d7": kpis["new_customers_7d"],
+            "d30": players.filter(created_at__gte=since30).count(), "total": kpis["customers"],
+            "google_30d": players.filter(created_at__gte=since30, login_provider="google").count(),
+            "daily": _daily(players, "created_at", d30, 30),
+        }
+    if can("visitors"):
+        from hub.services import viewcounts
+
+        vq = m.Visitor.objects
+        t = m.VisitStat.objects.filter(date=today).first()
+        kpis["visitors_7d"] = vq.filter(updated_at__gte=since7).count()
+        data["traffic"] = {
+            "online_now": vq.filter(updated_at__gte=now - visits.ONLINE_WINDOW).count(),
+            "online_window_minutes": int(visits.ONLINE_WINDOW.total_seconds() // 60),
+            "visitors_today": t.visitors if t else 0, "new_today": t.new_visitors if t else 0,
+            "visitors_7d": kpis["visitors_7d"],
+        }
+        data["views"] = viewcounts.summary(days=30, limit=6)
+        data["devices"] = list(vq.values("device_type").annotate(n=Count("id")).order_by("-n"))
+    if can("leads"):
+        L = m.GuestLead.objects
+        l30 = L.filter(created_at__gte=since30)
+        confirmed = l30.filter(status="confirmed").count()
+        total30 = l30.count()
+        kpis["leads_7d"] = L.filter(created_at__gte=since7).count()
+        data["leads"] = {
+            "d7": kpis["leads_7d"], "d30": total30, "waiting": L.filter(status="pending").count(),
+            "confirmed_30d": confirmed, "rejected_30d": l30.filter(status="rejected").count(),
+            "conversion_30d": round(confirmed / total30 * 100, 1) if total30 else 0,
+            "daily": _daily(L, "created_at", today - timedelta(days=13), 14),
+        }
+    if can("loyalty"):
+        T = m.LoyaltyTransaction.objects
+
+        def pts(qs):
+            return {"issued": qs.filter(points__gt=0).aggregate(t=Sum("points"))["t"] or 0,
+                    "redeemed": -(qs.filter(points__lt=0).aggregate(t=Sum("points"))["t"] or 0)}
+        data["loyalty"] = {"d7": pts(T.filter(created_at__gte=since7)), "d30": pts(T.filter(created_at__gte=since30)),
+                           "outstanding": m.User.objects.filter(role="user").aggregate(t=Sum("loyalty_points"))["t"] or 0}
+    if can("feedback"):
+        from django.db.models import Avg
+
+        F = m.Feedback.objects.exclude(rating=None)
+        f30 = F.filter(created_at__gte=since30)
+        avg30 = f30.aggregate(a=Avg("rating"))["a"]
+        avg_all = F.aggregate(a=Avg("rating"))["a"]
+        data["feedback"] = {
+            "avg_30d": round(avg30, 2) if avg30 else None, "count_30d": f30.count(),
+            "avg_all": round(avg_all, 2) if avg_all else None, "count_all": F.count(),
+            "new": m.Feedback.objects.filter(status="new").count(),
+            "distribution": [{"rating": r, "n": f30.filter(rating=r).count()} for r in range(5, 0, -1)],
+        }
+    if can("notify"):
+        E = m.EmailLog.objects
+        e7 = E.filter(created_at__gte=since7)
+        n7 = m.Notification.objects.filter(created_at__gte=since7)
+        n7_count = n7.count()
+        data["messages"] = {
+            "emails_today": E.filter(created_at__date=today, status="sent").count(),
+            "emails_7d": e7.filter(status="sent").count(), "emails_failed_7d": e7.filter(status__in=["failed", "blocked"]).count(),
+            "notifications_7d": n7_count,
+            "notifications_read_7d": round(n7.exclude(read_at=None).count() / n7_count * 100, 1) if n7_count else 0,
+            "broadcasts_30d": m.Broadcast.objects.filter(created_at__gte=since30).count(),
+            "daily": _daily(E.filter(status="sent"), "created_at", today - timedelta(days=13), 14),
+        }
+    if can("logs"):
+        data["recent_activity"] = s.ActivityLogSerializer(m.ActivityLog.objects.all()[:15], many=True).data
+    if can("vitals") or can("logs"):
+        day_ago = now - timedelta(hours=24)
+        errors = {"log_errors_24h": m.ActivityLog.objects.filter(level="error", created_at__gte=day_ago).count(),
+                  "log_warnings_24h": m.ActivityLog.objects.filter(level="warning", created_at__gte=day_ago).count()}
+        if can("vitals"):
+            C = m.ErrorReport.objects
+            errors.update({
+                "server_24h": C.filter(source="server", last_seen_at__gte=day_ago).count(),
+                "browser_24h": C.filter(source="browser", last_seen_at__gte=day_ago).count(),
+                "open": C.filter(resolved=False).count(),
+                "latest": s.ErrorReportSerializer(C.filter(resolved=False).select_related("user")[:4], many=True).data,
+            })
+        data["errors"] = errors
+    return Response(data)
 
 
 # ───────────────────────── vitals ─────────────────────────
@@ -1150,8 +1267,22 @@ def vitals(request):
         return round(durations[min(len(durations) - 1, int(len(durations) * p))], 1) if durations else 0
 
     errors = [r for r in recent if r[2] >= 500]
+    from hub.services import sysinfo
+
+    workers = None
+    if "workers" in ready:
+        w = ready["workers"]
+        workers = int(str(w["detail"]).split()[0]) if w["status"] == "ok" and str(w["detail"]).split()[0].isdigit() else 0
+    day_ago = timezone.now() - timedelta(hours=24)
+    crash_qs = m.ErrorReport.objects
     return Response({
         "checks": checks,
+        "system": sysinfo.snapshot(workers),
+        "crashes": {
+            "open": crash_qs.filter(resolved=False).count(),
+            "server_24h": crash_qs.filter(source="server", last_seen_at__gte=day_ago).count(),
+            "browser_24h": crash_qs.filter(source="browser", last_seen_at__gte=day_ago).count(),
+        },
         "server": {
             "uptime_seconds": int(time.time() - middleware.STARTED_AT), "python": platform.python_version(),
             "django": django.get_version(), "os": f"{platform.system()} {platform.release()}", "debug": settings.DEBUG,
@@ -1170,6 +1301,65 @@ def vitals(request):
         "warnings_24h": m.ActivityLog.objects.filter(level__in=["warning", "error"], created_at__gte=timezone.now() - timedelta(hours=24)).count(),
         "db_ms": round(db_ms, 1) if db_ms is not None else None,
     })
+
+
+# ───────────────────────── crash reports (Vitals) ─────────────────────────
+@api_view(["GET"])
+@permission_classes([feature("vitals")])
+def error_reports(request):
+    """Crash reports, newest first. Filters: source (server|browser), status (open|resolved|all), q (text)."""
+    qs = m.ErrorReport.objects.select_related("user", "resolved_by")
+    p = request.query_params
+    if p.get("source") in ("server", "browser"):
+        qs = qs.filter(source=p["source"])
+    status = p.get("status", "open")
+    if status == "open":
+        qs = qs.filter(resolved=False)
+    elif status == "resolved":
+        qs = qs.filter(resolved=True)
+    if p.get("q"):
+        q = p["q"]
+        qs = qs.filter(Q(message__icontains=q) | Q(exc_type__icontains=q) | Q(path__icontains=q))
+    data = paginate(request, qs, s.ErrorReportSerializer).data
+    all_qs = m.ErrorReport.objects
+    data["counts"] = {
+        "open": all_qs.filter(resolved=False).count(), "resolved": all_qs.filter(resolved=True).count(),
+        "server_open": all_qs.filter(resolved=False, source="server").count(),
+        "browser_open": all_qs.filter(resolved=False, source="browser").count(),
+        "last_24h": all_qs.filter(last_seen_at__gte=timezone.now() - timedelta(hours=24)).count(),
+    }
+    return Response(data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([feature("vitals")])
+def error_report_detail(request, pk):
+    """GET: one crash with its traceback. POST {"resolved": true|false}: mark it resolved (or open it again)."""
+    r = get_object_or_404(m.ErrorReport.objects.select_related("user", "resolved_by"), pk=pk)
+    if request.method == "POST":
+        resolved = request.data.get("resolved", True)
+        resolved = resolved if isinstance(resolved, bool) else str(resolved).lower() in ("1", "true", "yes")
+        r.resolved = resolved
+        r.resolved_at = timezone.now() if resolved else None
+        r.resolved_by = request.user if resolved else None
+        r.save(update_fields=["resolved", "resolved_at", "resolved_by"])
+        log(request, "crash_resolved" if resolved else "crash_reopened", "vitals", f"{r.exc_type}: {r.message}"[:200],
+            source=r.source, report=r.pk)
+    return Response(s.ErrorReportDetailSerializer(r).data)
+
+
+# ───────────────────────── view counts ─────────────────────────
+@api_view(["GET"])
+@permission_classes([feature("visitors")])
+def view_counts(request):
+    """Daily page views per path and opens per game / event: totals, 7/30-day trend and the top lists."""
+    from hub.services import viewcounts
+
+    try:
+        days = min(max(int(request.query_params.get("days", 30)), 7), 365)
+    except ValueError:
+        days = 30
+    return Response(viewcounts.summary(days=days, limit=10))
 
 
 # ───────────────────────── backups ─────────────────────────

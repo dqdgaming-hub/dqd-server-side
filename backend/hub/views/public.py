@@ -230,8 +230,12 @@ def stats(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def track_visit(request):
+    from hub.services import viewcounts
+
     v = _touch_visitor(request, request.data.get("visitor_id"), request.data)
     path = str(request.data.get("last_path") or "")[:200]
+    if v:  # a visitor id exists only after the visitor accepted tracking on the cookie banner
+        viewcounts.count_page(path or "/")
     meta = {"visitor_id": v.visitor_id} if v else {}
     if request.data.get("referrer"):
         meta["referrer"] = str(request.data["referrer"])[:200]
@@ -244,12 +248,28 @@ def track_visit(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def track_error(request):
-    """A crash or failed script in a visitor's / player's browser (rate limited, nothing personal stored)."""
-    d = request.data
-    log(request, "browser_error", "error", str(d.get("path") or "")[:200], level="error",
-        message=str(d.get("message") or "")[:300], source=str(d.get("source") or "")[:200],
+    """A crash or failed script in a visitor's / player's browser (rate limited, nothing personal stored).
+    Stored as a crash report (Vitals → Crash reports) and noted in the activity log."""
+    from hub.services import crashes
+
+    d = request.data if isinstance(request.data, dict) else {}
+    crashes.capture_browser(request, d)
+    log(request, "browser_error", "error", crashes.clean_path(d.get("path")), level="error",
+        message=crashes.scrub(d.get("message") or "", 300), source=crashes.clean_path(d.get("source")),
         line=str(d.get("line") or "")[:10], kind=str(d.get("kind") or "error")[:20])
     return Response({"ok": True})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def track_view(request):
+    """A game or event was opened (detail page or card pop-up). Counted per day, only for visitors who accepted tracking."""
+    from hub.services import viewcounts
+
+    d = request.data if isinstance(request.data, dict) else {}
+    vid = str(d.get("visitor_id") or "")[:64]
+    counted = viewcounts.count_item(str(d.get("kind") or ""), d.get("id"), vid)
+    return Response({"ok": True, "counted": counted})
 
 
 @api_view(["POST"])

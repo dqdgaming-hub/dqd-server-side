@@ -7,7 +7,7 @@ import { timeAgo } from "../lib/format";
 import { CONTACT, whatsappLink } from "../lib/constants";
 import { useAuth, useTheme } from "../lib/context";
 import { SeasonBanner, SeasonEffectsToggle } from "./Season";
-import { Avatar, Logo, Modal } from "./ui";
+import { Avatar, Info, Logo, Modal } from "./ui";
 import PageHelp from "./PageHelp";
 
 const isActive = (item, path) => (item.end ? path === item.to : path === item.to || path.startsWith(item.to + "/"));
@@ -510,11 +510,12 @@ export default function DashShell({ items, label, audience = "user" }) {
   );
 }
 
-export function Stat({ icon: I, label, value, hint, tone = "ice", i = 0 }) {
+/** KPI tile. `info` (optional) adds an ⓘ button whose popover explains the number. */
+export function Stat({ icon: I, label, value, hint, tone = "ice", i = 0, info }) {
   return (
     <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -2 }} className="card stat">
       <div className="row between">
-        <span className="stat-label">{label}</span>
+        <span className="stat-label">{label}{info && <Info wide label={`About: ${typeof label === "string" ? label : "this number"}`}>{info}</Info>}</span>
         {I && <span className="stat-ico" style={{ background: `var(--${tone}-soft)`, color: `var(--${tone})` }}><I size={17} /></span>}
       </div>
       <div className="stat-value mono">{value}</div>
