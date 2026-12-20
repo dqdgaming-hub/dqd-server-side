@@ -1,15 +1,19 @@
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import { Check, CalendarDays, Clapperboard, Clock, MessageCircle, Package, Share2, Sofa, Trophy, Users, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import BookingFlow from "../booking/BookingFlow";
 import { BOOKING_MAX_PLAYERS, THEATRE } from "../lib/constants";
 import { useAuth } from "../lib/context";
+import { lazyMin } from "../lib/lazy";
 import { clean, DAYS, fmtDate, fmtMinutes, fmtTime, inr } from "../lib/format";
 import ShareSheet from "./ShareSheet";
 import { WhatsApp } from "./Social";
 import { useWhatsAppBooking } from "./WhatsAppBook";
-import { Info, ItemArt, Modal } from "./ui";
+import { Info, ItemArt, Modal, Skeleton } from "./ui";
+
+// The booking wizard loads only when someone opens it, keeping the landing page light.
+const loadBookingFlow = () => import("../booking/BookingFlow");
+const BookingFlow = lazyMin(loadBookingFlow);
 
 /* ───────── booking + share launcher used by every card ───────── */
 export function useBooker() {
@@ -21,13 +25,13 @@ export function useBooker() {
   const open = (kind, item, { guest } = {}) => {
     if (kind === "space") { wa.open(kind, item); return; }
     if (user?.role === "user" && !guest) nav(`/dashboard/book?kind=${kind}&id=${item.id}`);
-    else setBook({ kind, item });
+    else { loadBookingFlow(); setBook({ kind, item }); }
   };
   const el = (
     <>
       <Modal open={!!book} onClose={() => setBook(null)} wide title={book ? `Book ${clean(book.item.title || book.item.name)}` : ""}
         subtitle={user ? "Booking as guest — sign in on a player account for e-tickets." : "No sign-in needed — we'll confirm on WhatsApp."} icon={<MessageCircle size={18} />}>
-        {book && <BookingFlow mode="guest" kind={book.kind} item={book.item} />}
+        {book && <Suspense fallback={<div className="stack" style={{ gap: 12 }}><Skeleton h={44} r={14} /><Skeleton h={220} r={18} /></div>}><BookingFlow mode="guest" kind={book.kind} item={book.item} /></Suspense>}
         {!user && (
           <div className="card" style={{ marginTop: 16, padding: 14, background: "var(--ice-soft)", border: "1px solid transparent" }}>
             <b>Want instant e-tickets & loyalty points?</b>{" "}

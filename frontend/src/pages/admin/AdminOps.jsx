@@ -7,10 +7,11 @@ import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Stat } from "../../components/DashShell";
 import WhatsAppSend, { WhatsAppOption, whatsAppTab } from "../../components/WhatsAppSend";
-import { Button, Empty, Field, Info, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Button, Empty, Expandable, Field, Info, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
 import { api, API_URL, download } from "../../lib/api";
 import { LIMITS } from "../../lib/constants";
 import { useAuth, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { bytes, fmtDate, fmtDateTime, fmtHour, inr, isoDate, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
@@ -99,7 +100,7 @@ export function AdminLoyalty() {
         </Panel>
       </div>
       <Panel title="History">
-        {!data ? <Skeleton h={200} /> : !data.results.length ? <Empty icon="Coins" title="No point activity yet" /> : (
+        {!data ? <SkeletonTable rows={5} cols={4} /> : !data.results.length ? <Empty icon="Coins" title="No point activity yet" /> : (
           <div className="table-wrap" style={{ border: 0 }}><table className="t"><tbody>
             {data.results.map((t) => (
               <tr key={t.id}>
@@ -123,6 +124,7 @@ export function AdminLeads() {
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const ask = useConfirm();
   const [busy, setBusy] = useState(false);
   useSeo({ title: "WhatsApp bookings", noindex: true });
   const load = useCallback(() => {
@@ -143,7 +145,7 @@ export function AdminLeads() {
     } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const reject = async (l) => {
-    if (!confirm && !window.confirm("Mark this WhatsApp request as not going ahead?")) return;
+    if (!confirm && !(await ask({ title: "Reject this request?", message: "Mark this WhatsApp request as not going ahead?", confirmLabel: "Mark as rejected", danger: true }))) return;
     try { await api.post(`/admin/leads/${l.id}/reject`); toast.ok("Marked as rejected"); load(); } catch (e) { toast.error(e.message); }
   };
   return (
@@ -244,7 +246,7 @@ export function AdminFeedback() {
                 </div>
                 <span className="hint">{fmtDateTime(f.created_at)}</span>
               </div>
-              {f.message && <p style={{ marginTop: 10, whiteSpace: "pre-line" }}>{f.message}</p>}
+              {f.message && <Expandable height={110} title="Feedback" className="fb-msg"><p style={{ marginTop: 10, whiteSpace: "pre-line" }}>{f.message}</p></Expandable>}
               <div className="row between wrap" style={{ marginTop: 10 }}>
                 <span className="hint">{f.user_name || f.name || "Anonymous"}{f.contact ? ` · ${f.contact}` : ""}</span>
                 <div className="row" style={{ gap: 6 }}>
@@ -318,6 +320,7 @@ function FinanceModal({ entry, onClose, onSaved }) {
 }
 
 export function AdminFinance() {
+  const confirm = useConfirm();
   const today = new Date();
   const [range, setRange] = useState({ from: isoDate(new Date(today.getFullYear(), today.getMonth(), 1)), to: isoDate(today) });
   const [sum, setSum] = useState(null);
@@ -331,7 +334,7 @@ export function AdminFinance() {
     api.get("/admin/finance", { params: { ...range, ...(kind ? { kind } : {}) } }).then((r) => setRows(r.data)).catch(() => setRows([]));
   }, [range, kind]);
   useEffect(() => { load(); }, [load]);
-  const remove = async (r) => { if (!confirm(`Delete “${r.title}”? This can't be undone.`)) return; try { await api.delete(`/admin/finance/${r.id}`); toast.ok("Entry deleted"); load(); } catch (e) { toast.error(e.message); } };
+  const remove = async (r) => { if (!(await confirm({ title: `Delete “${r.title}”?`, message: "This can't be undone.", confirmLabel: "Delete entry", danger: true }))) return; try { await api.delete(`/admin/finance/${r.id}`); toast.ok("Entry deleted"); load(); } catch (e) { toast.error(e.message); } };
   const totals = useMemo(() => ({
     inc: (rows || []).filter((r) => r.kind === "income").reduce((a, r) => a + Number(r.amount), 0),
     exp: (rows || []).filter((r) => r.kind === "expense").reduce((a, r) => a + Number(r.amount), 0),
@@ -374,7 +377,7 @@ export function AdminFinance() {
       <Panel title="Ledger" info="Every entry shows who added it and who last changed it." action={
         <Segmented value={kind} onChange={setKind} layoutId="fin-filter" options={[{ value: "", label: "All" }, { value: "income", label: "Income" }, { value: "expense", label: "Expenses" }]} />
       }>
-        {!rows ? <Skeleton h={160} /> : !rows.length ? <Empty icon="Receipt" title="No entries in this period" action={<button className="btn primary" onClick={() => setEdit("new")}><Plus size={15} /> Add entry</button>} /> : (
+        {!rows ? <SkeletonTable rows={4} cols={4} /> : !rows.length ? <Empty icon="Receipt" title="No entries in this period" action={<button className="btn primary" onClick={() => setEdit("new")}><Plus size={15} /> Add entry</button>} /> : (
           <>
             <div className="table-wrap">
               <table className="t">
@@ -435,13 +438,13 @@ export function AdminLogs() {
           { value: "", label: "Everyone" }, { value: "staff", label: "Staff" }, { value: "players", label: "Players" },
           { value: "visitors", label: "Visitors" }, { value: "system", label: "System" },
         ]} />
-        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+        <div className="row wrap" style={{ gap: 8 }}>
           <label className="row" style={{ gap: 6, flexWrap: "nowrap" }}><span className="hint">From</span><input className="input" type="date" aria-label="From date" style={{ width: 150 }} value={from} onChange={(e) => reset(setFrom)(e.target.value)} /></label>
           <label className="row" style={{ gap: 6, flexWrap: "nowrap" }}><span className="hint">To</span><input className="input" type="date" aria-label="To date" style={{ width: 150 }} value={to} onChange={(e) => reset(setTo)(e.target.value)} /></label>
         </div>
         {visitor && <button className="btn sm" onClick={() => reset(setVisitor)("")}>Visitor {visitor.slice(0, 8)}… <XCircle size={14} /></button>}
       </div>
-      {!data ? <Skeleton h={300} /> : (
+      {!data ? <SkeletonTable rows={8} cols={3} /> : (
         <div className="table-wrap"><table className="t">
           <thead><tr><th>When</th><th>Who</th><th>Action</th><th className="hide-sm">Details</th><th className="hide-sm">IP</th></tr></thead>
           <tbody>{data.results.map((l) => (
@@ -449,7 +452,7 @@ export function AdminLogs() {
               <td className="hint" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(l.created_at)}</td>
               <td>{l.actor_label}{l.meta?.visitor_id && !l.actor && <div><button className="btn sm ghost" style={{ padding: "0 6px", minHeight: 0 }} onClick={() => reset(setVisitor)(l.meta.visitor_id)} title="Show everything this visitor did">{l.meta.visitor_id.slice(0, 8)}…</button></div>}</td>
               <td><span className={`pill ${l.level === "warning" ? "warn" : l.level === "error" ? "danger" : ""}`}>{l.category}</span> <b>{l.action.replace(/_/g, " ")}</b><div className="hint">{l.target}</div></td>
-              <td className="hide-sm hint" style={{ maxWidth: 280, wordBreak: "break-word" }}>{Object.entries(l.meta || {}).filter(([k, v]) => v !== null && v !== "" && k !== "visitor_id").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</td>
+              <td className="hide-sm hint" style={{ maxWidth: 280, wordBreak: "break-word" }}><Expandable height={60} title="Log details">{Object.entries(l.meta || {}).filter(([k, v]) => v !== null && v !== "" && k !== "visitor_id").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</Expandable></td>
               <td className="hide-sm mono hint">{l.ip}</td>
             </tr>
           ))}</tbody>

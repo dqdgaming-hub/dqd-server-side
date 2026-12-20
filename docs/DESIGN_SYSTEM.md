@@ -62,6 +62,15 @@ Use the shared components in `src/components/ui.jsx`. Don't restyle them per pag
 | `<Segmented>` | pill group | — | ring | — | Animated active pill (`layoutId`) |
 | `.pill` | small status chip | — | — | — | Tones: `ice`, `lime`, `mint`, `warn`, `danger` |
 | `<Empty>`, `<Skeleton>` | — | — | — | — | Every list has a loading and an empty state |
+| `<SkeletonTable>`, `<SkeletonCards>`, `<SkeletonStats>` | layout-shaped shimmer | — | — | — | Fade in after ~180 ms so quick loads never flash |
+| `<BrandLoader>` | logo ring + dots | — | — | — | Hidden for 180 ms; once shown, lazy routes keep it ≥320 ms (`lib/lazy.js`) |
+| `<Expandable>` | compact preview that fades out | "Show more" underline | ring | — | Long text, lists, JSON, log details; a bottom sheet on phones |
+| `useConfirm` / `useAlert` / `usePrompt` | themed `Modal` (`components/Dialogs.jsx`) | — | Cancel focused when `danger` | — | Never use `window.alert/confirm/prompt` |
+
+Touch screens and phones get 44px tap targets for every control (`.btn.sm`, segmented, chips) via the last block in
+`app.css`; fields use 16px text there so iOS doesn't zoom. New pages load lazily (`lazyMin` in `lib/lazy.js`); add the
+route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. Dashboards show a first-visit tour
+(`components/Tour.jsx`); mark new main areas with `data-tour` if they deserve a step.
 
 ## 5. Icons
 

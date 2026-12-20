@@ -6,10 +6,11 @@ import BookingFlow from "../../booking/BookingFlow";
 import { MenuBoard } from "../../components/Showcase";
 import { playerLevel, Stat } from "../../components/DashShell";
 import { AVATARS, presetUrl } from "../../lib/avatars";
-import { Avatar, Button, Empty, Field, ItemArt, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Avatar, Button, Empty, Field, ItemArt, Modal, Segmented, Skeleton, SkeletonCards, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 
@@ -32,12 +33,13 @@ function QrImage({ code }) {
 
 export function BookingCard({ b, onChange }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [qr, setQr] = useState(false);
   const [busy, setBusy] = useState(false);
   const ticketReady = ["approved", "checked_in", "completed"].includes(b.status);
   const canCancel = ["pending", "approved"].includes(b.status) && new Date(b.start_at) > new Date();
   const cancel = async () => {
-    if (!confirm(`Cancel booking ${b.code}?`)) return;
+    if (!(await confirm({ title: `Cancel booking ${b.code}?`, message: "Your slot is released for other players.", confirmLabel: "Cancel booking", cancelLabel: "Keep booking", danger: true }))) return;
     setBusy(true);
     try { await api.post(`/me/bookings/${b.code}/cancel`); toast.ok("Booking cancelled"); onChange?.(); }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
@@ -257,7 +259,7 @@ export function UserBookings() {
   return (
     <div className="stack" style={{ gap: 14 }}>
       <Segmented value={scope} onChange={setScope} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past & cancelled" }]} layoutId="mybk" />
-      {!list ? <Skeleton h={140} /> : list.length ? list.map((b) => <BookingCard key={b.id} b={b} onChange={reload} />) : <Empty icon="Ticket" title={scope === "upcoming" ? "No upcoming bookings" : "No past bookings"} action={<Link to="/dashboard/book" className="btn primary">Book now</Link>} />}
+      {!list ? <SkeletonCards count={3} min={320} art={false} /> : list.length ? list.map((b) => <BookingCard key={b.id} b={b} onChange={reload} />) : <Empty icon="Ticket" title={scope === "upcoming" ? "No upcoming bookings" : "No past bookings"} action={<Link to="/dashboard/book" className="btn primary">Book now</Link>} />}
     </div>
   );
 }

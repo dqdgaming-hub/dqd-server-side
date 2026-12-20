@@ -1,27 +1,42 @@
 import { GoogleOAuthProvider } from "@react-oauth/google";
-import EmailQuotaAlert from "./components/EmailQuota";
 import CookieBanner from "./components/CookieBanner";
 import {
   Archive, Cake, Footprints, Mail, Megaphone, CalendarCheck, Coins, Gamepad2, Gauge, Gift, Home as HomeIcon, LayoutDashboard, MonitorPlay, Package, PartyPopper, Plus, Radar,
   MessageSquareHeart, Radio, ScanLine, ScrollText, ShieldAlert, ShieldCheck, Sparkles, Ticket, Trophy, User, UserRound, Users, UtensilsCrossed, Wallet,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import DashShell from "./components/DashShell";
 import PublicLayout, { Ambient } from "./components/Layout";
-import SeasonLayer from "./components/Season";
-import { NewYearTakeover } from "./components/NewYear";
 import { BrandLoader, TopProgress } from "./components/Loader";
 import { useAuth, useSite } from "./lib/context";
-import { ForgotPage, LoginPage, SignupPage } from "./pages/public/Auth";
-import { CatalogPage, DetailPage, HappyHoursPage } from "./pages/public/Catalog";
-import FeedbackPage from "./pages/public/Feedback";
-import { MenuPage, ReviewsPage } from "./pages/public/MenuReviews";
+import { installPrefetch, lazyMin, registerRoutes } from "./lib/lazy";
 import Home from "./pages/public/Home";
-import { AboutPage, ArcadePage, CancellationPage, ContactPage, FaqPage, PrivacyPage, RulesPage, TermsPage } from "./pages/public/InfoPages";
 import NotFound from "./pages/public/NotFound";
-import { BookingConfirmedPage, BookingRequestedPage, WelcomePage } from "./pages/public/Confirmations";
 import ServerDown from "./pages/public/ServerDown";
+
+// Only the landing page ships in the first download; every other page loads on demand (and is prefetched
+// when a link to it is hovered or touched, see lib/lazy.js).
+const authPages = () => import("./pages/public/Auth");
+const catalogPages = () => import("./pages/public/Catalog");
+const infoPages = () => import("./pages/public/InfoPages");
+const menuPages = () => import("./pages/public/MenuReviews");
+const feedbackPage = () => import("./pages/public/Feedback");
+const confirmPages = () => import("./pages/public/Confirmations");
+const dashShell = () => import("./components/DashShell");
+const Pub = {
+  LoginPage: lazyMin(authPages, "LoginPage"), SignupPage: lazyMin(authPages, "SignupPage"), ForgotPage: lazyMin(authPages, "ForgotPage"),
+  CatalogPage: lazyMin(catalogPages, "CatalogPage"), DetailPage: lazyMin(catalogPages, "DetailPage"), HappyHoursPage: lazyMin(catalogPages, "HappyHoursPage"),
+  MenuPage: lazyMin(menuPages, "MenuPage"), ReviewsPage: lazyMin(menuPages, "ReviewsPage"), FeedbackPage: lazyMin(feedbackPage),
+  AboutPage: lazyMin(infoPages, "AboutPage"), ArcadePage: lazyMin(infoPages, "ArcadePage"), CancellationPage: lazyMin(infoPages, "CancellationPage"),
+  ContactPage: lazyMin(infoPages, "ContactPage"), FaqPage: lazyMin(infoPages, "FaqPage"), PrivacyPage: lazyMin(infoPages, "PrivacyPage"),
+  RulesPage: lazyMin(infoPages, "RulesPage"), TermsPage: lazyMin(infoPages, "TermsPage"),
+  BookingConfirmedPage: lazyMin(confirmPages, "BookingConfirmedPage"), BookingRequestedPage: lazyMin(confirmPages, "BookingRequestedPage"), WelcomePage: lazyMin(confirmPages, "WelcomePage"),
+};
+const DashShell = lazyMin(dashShell);
+// Decorations and staff-only banners: loaded after the page, never block it.
+const SeasonLayer = lazyMin(() => import("./components/Season"));
+const NewYearTakeover = lazyMin(() => import("./components/NewYear"), "NewYearTakeover");
+const EmailQuotaAlert = lazyMin(() => import("./components/EmailQuota"));
 
 const userPages = () => import("./pages/user/UserPages");
 const adminCore = () => import("./pages/admin/AdminCore");
@@ -30,8 +45,9 @@ const adminOps = () => import("./pages/admin/AdminOps");
 const adminPeople = () => import("./pages/admin/AdminPeople");
 const adminLive = () => import("./pages/admin/AdminLive");
 const adminSecurity = () => import("./pages/admin/AdminSecurity");
-const LivePage = lazy(() => import("./pages/public/LivePage")); // Three.js only loads here
-const lazyNamed = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
+const livePage = () => import("./pages/public/LivePage");
+const LivePage = lazyMin(livePage); // Three.js only loads here
+const lazyNamed = lazyMin;
 
 // Created once at module load so React keeps component identity between renders.
 const P = {
@@ -47,6 +63,26 @@ const P = {
   AdminBirthdays: lazyNamed(adminPeople, "AdminBirthdays"), AdminVisitors: lazyNamed(adminPeople, "AdminVisitors"), AdminLive: lazyNamed(adminLive, "AdminLive"), AdminFirewall: lazyNamed(adminSecurity, "AdminFirewall"),
 };
 const PageLoader = () => <BrandLoader label="Loading" />;
+/** A lazily loaded public page inside the site layout. */
+const pg = (C, props) => <Suspense fallback={<PageLoader />}><C {...props} /></Suspense>;
+const notifyPage = () => import("./pages/admin/AdminNotify");
+const mailPage = () => import("./pages/admin/AdminMail");
+
+registerRoutes([
+  ["/login", authPages], ["/signup", authPages], ["/forgot-password", authPages],
+  ["/games", catalogPages], ["/events", catalogPages], ["/combos", catalogPages], ["/spaces", catalogPages], ["/happy-hours", catalogPages],
+  ["/menu", menuPages], ["/reviews", menuPages], ["/feedback", feedbackPage], ["/live", livePage],
+  ...["/about", "/contact", "/faq", "/rules", "/terms", "/privacy", "/cancellation-policy", "/arcade"].map((p) => [p, infoPages]),
+  ["/welcome", confirmPages], ["/booking", confirmPages],
+  ["/dashboard", [dashShell, userPages]],
+  ["/admin", [dashShell, adminCore]], ["/admin/bookings", [dashShell, adminCore]], ["/admin/scanner", [dashShell, adminCore]],
+  ...["/admin/games", "/admin/screens", "/admin/events", "/admin/combos", "/admin/happy-hours", "/admin/menu", "/admin/customers", "/admin/staff"].map((p) => [p, [dashShell, adminCrud]]),
+  ...["/admin/loyalty", "/admin/leads", "/admin/feedback", "/admin/finance", "/admin/logs", "/admin/vitals", "/admin/backups", "/admin/settings"].map((p) => [p, [dashShell, adminOps]]),
+  ["/admin/birthdays", [dashShell, adminPeople]], ["/admin/visitors", [dashShell, adminPeople]], ["/admin/live", [dashShell, adminLive]],
+  ["/admin/firewall", [dashShell, adminSecurity]], ["/admin/notifications", [dashShell, notifyPage]], ["/admin/mail", [dashShell, mailPage]],
+  ["/admin/profile", [dashShell, userPages]],
+]);
+installPrefetch();
 const L = (_loader, name) => { const C = P[name]; return <Suspense fallback={<PageLoader />}><C /></Suspense>; };
 
 function CrudRoute({ cfg }) {
@@ -112,7 +148,7 @@ const ADMIN_NAV = [
 function AdminLayout() {
   const { can, user } = useAuth();
   const items = ADMIN_NAV.filter((i) => (i.superOnly ? user?.role === "super_admin" : !i.perm || can(i.perm)));
-  return <DashShell items={items} audience="admin" label={user?.role === "super_admin" ? "Super Admin" : "Admin"} />;
+  return <Suspense fallback={<BrandLoader full label="Opening the console" />}><DashShell items={items} audience="admin" label={user?.role === "super_admin" ? "Super Admin" : "Admin"} /></Suspense>;
 }
 
 function AdminHome() {
@@ -131,39 +167,39 @@ export default function App() {
     <Routes>
       <Route element={<PublicLayout />}>
         <Route index element={<Home />} />
-        <Route path="games" element={<CatalogPage kind="game" />} />
-        <Route path="games/:id" element={<DetailPage kind="game" />} />
-        <Route path="events" element={<CatalogPage kind="event" />} />
-        <Route path="events/:id" element={<DetailPage kind="event" />} />
-        <Route path="combos" element={<CatalogPage kind="combo" />} />
-        <Route path="combos/:id" element={<DetailPage kind="combo" />} />
-        <Route path="spaces" element={<CatalogPage kind="space" />} />
-        <Route path="spaces/:id" element={<DetailPage kind="space" />} />
-        <Route path="happy-hours" element={<HappyHoursPage />} />
-        <Route path="menu" element={<MenuPage />} />
-        <Route path="reviews" element={<ReviewsPage />} />
-        <Route path="feedback" element={<FeedbackPage />} />
-        <Route path="arcade" element={<ArcadePage />} />
-        <Route path="about" element={<AboutPage />} />
-        <Route path="contact" element={<ContactPage />} />
-        <Route path="faq" element={<FaqPage />} />
-        <Route path="rules" element={<RulesPage />} />
-        <Route path="terms" element={<TermsPage />} />
-        <Route path="privacy" element={<PrivacyPage />} />
-        <Route path="cancellation-policy" element={<CancellationPage />} />
+        <Route path="games" element={pg(Pub.CatalogPage, { kind: "game" })} />
+        <Route path="games/:id" element={pg(Pub.DetailPage, { kind: "game" })} />
+        <Route path="events" element={pg(Pub.CatalogPage, { kind: "event" })} />
+        <Route path="events/:id" element={pg(Pub.DetailPage, { kind: "event" })} />
+        <Route path="combos" element={pg(Pub.CatalogPage, { kind: "combo" })} />
+        <Route path="combos/:id" element={pg(Pub.DetailPage, { kind: "combo" })} />
+        <Route path="spaces" element={pg(Pub.CatalogPage, { kind: "space" })} />
+        <Route path="spaces/:id" element={pg(Pub.DetailPage, { kind: "space" })} />
+        <Route path="happy-hours" element={pg(Pub.HappyHoursPage)} />
+        <Route path="menu" element={pg(Pub.MenuPage)} />
+        <Route path="reviews" element={pg(Pub.ReviewsPage)} />
+        <Route path="feedback" element={pg(Pub.FeedbackPage)} />
+        <Route path="arcade" element={pg(Pub.ArcadePage)} />
+        <Route path="about" element={pg(Pub.AboutPage)} />
+        <Route path="contact" element={pg(Pub.ContactPage)} />
+        <Route path="faq" element={pg(Pub.FaqPage)} />
+        <Route path="rules" element={pg(Pub.RulesPage)} />
+        <Route path="terms" element={pg(Pub.TermsPage)} />
+        <Route path="privacy" element={pg(Pub.PrivacyPage)} />
+        <Route path="cancellation-policy" element={pg(Pub.CancellationPage)} />
         {/* Confirmation pages (own URLs so sign-ups and bookings can be counted) */}
-        <Route path="welcome" element={<WelcomePage />} />
-        <Route path="booking/confirmed/:code" element={<BookingConfirmedPage />} />
-        <Route path="booking/requested" element={<BookingRequestedPage />} />
+        <Route path="welcome" element={pg(Pub.WelcomePage)} />
+        <Route path="booking/confirmed/:code" element={pg(Pub.BookingConfirmedPage)} />
+        <Route path="booking/requested" element={pg(Pub.BookingRequestedPage)} />
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="live" element={<Suspense fallback={<BrandLoader full label="Opening the live café" />}><LivePage /></Suspense>} />
-      <Route path="login" element={<LoginPage />} />
-      <Route path="signup" element={<SignupPage />} />
-      <Route path="forgot-password" element={<ForgotPage />} />
+      <Route path="login" element={<Suspense fallback={<BrandLoader full />}><Pub.LoginPage /></Suspense>} />
+      <Route path="signup" element={<Suspense fallback={<BrandLoader full />}><Pub.SignupPage /></Suspense>} />
+      <Route path="forgot-password" element={<Suspense fallback={<BrandLoader full />}><Pub.ForgotPage /></Suspense>} />
 
       <Route element={<RequireRole roles={["user"]} />}>
-        <Route path="dashboard" element={<DashShell items={USER_NAV} label="Player" audience="user" />}>
+        <Route path="dashboard" element={<Suspense fallback={<BrandLoader full label="Opening your dashboard" />}><DashShell items={USER_NAV} label="Player" audience="user" /></Suspense>}>
           <Route index element={L(userPages, "UserOverview")} />
           <Route path="book" element={L(userPages, "UserBook")} />
           <Route path="bookings" element={L(userPages, "UserBookings")} />
@@ -210,9 +246,11 @@ export default function App() {
     <>
       <Ambient />
       <TopProgress />
-      <EmailQuotaAlert />
-      <SeasonLayer />
-      <NewYearTakeover />
+      <Suspense fallback={null}>
+        <EmailQuotaAlert />
+        <SeasonLayer />
+        <NewYearTakeover />
+      </Suspense>
       <CookieBanner />
       {/* Always mounted so the route tree never remounts; Google buttons only render once the id has loaded. */}
       <GoogleOAuthProvider clientId={googleId || "not-configured"}>{routes}</GoogleOAuthProvider>

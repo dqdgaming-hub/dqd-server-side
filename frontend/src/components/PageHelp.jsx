@@ -1,8 +1,9 @@
-import { Info as InfoIcon, Lightbulb, MessageCircle } from "lucide-react";
+import { Compass, Info as InfoIcon, Lightbulb, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { CONTACT, whatsappLink } from "../lib/constants";
 import { hintsFor } from "../lib/pageHints";
+import { replayTour } from "../lib/tour";
 import { Modal } from "./ui";
 
 const SEEN = "dqd-help-seen";
@@ -27,12 +28,16 @@ export default function PageHelp({ title, audience = "user" }) {
   };
   return (
     <>
-      <button type="button" className={`btn icon theme-toggle page-help-btn ${fresh ? "fresh" : ""}`} onClick={show}
+      <button type="button" className={`btn icon theme-toggle page-help-btn ${fresh ? "fresh" : ""}`} data-tour="help" onClick={show}
         aria-label={`How to use ${title || "this page"}`} title="How to use this page">
         <InfoIcon size={18} />
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={`How to use: ${title || "this page"}`} subtitle="Quick tips for this page" icon={<Lightbulb size={18} />}
-        footer={<button className="btn primary" onClick={() => setOpen(false)} autoFocus>Got it</button>}>
+        footer={<>
+          {/* The dashboard tour (components/Tour.jsx) starts again from here. */}
+          <button type="button" className="btn ghost" onClick={() => { setOpen(false); setTimeout(replayTour, 250); }}><Compass size={16} /> Replay tour</button>
+          <button className="btn primary" onClick={() => setOpen(false)} autoFocus>Got it</button>
+        </>}>
         <ol className="page-help-list">
           {hints.tips.map((t, i) => <li key={i}><span className="page-help-n">{i + 1}</span><span>{t}</span></li>)}
         </ol>
