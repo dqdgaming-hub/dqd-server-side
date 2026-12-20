@@ -450,6 +450,8 @@ def sitemap(request):
         urls.append((f"/combos/{c.uid}", "weekly", "0.7"))
     for sp in _spaces():
         urls.append((f"/spaces/{sp.uid}", "weekly", "0.6"))
+    for slug in m.Poster.objects.filter(status="published", image__isnull=False).values_list("slug", flat=True):
+        urls.append((f"/p/{slug}", "weekly", "0.5"))
     body = "".join(f"<url><loc>{base}{u}</loc><changefreq>{f}</changefreq><priority>{p}</priority></url>" for u, f, p in urls)
     xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'
     return HttpResponse(xml, content_type="application/xml")

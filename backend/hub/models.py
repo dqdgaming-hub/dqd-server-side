@@ -55,6 +55,7 @@ STAFF_PERMISSIONS = [
     ("mail", "Mail", "Messages", "Read, reply to and send email from the shared inbox"),
     ("notify", "Notifications & emails", "Messages", "Send notifications and bulk emails to players"),
     ("feedback", "Feedback & reviews", "Messages", "Read and manage feedback"),
+    ("posters", "Posters & invites", "Messages", "Design posters and invitations and publish them to a public link"),
     ("finance", "Revenue & expenses", "Business", "Revenue reports and expense entries"),
     ("visitors", "Website visitors", "System", "Website visitors, devices and who is online"),
     ("logs", "Activity logs", "System", "See everything signed-in users and visitors did"),
@@ -1041,3 +1042,50 @@ class EmailLog(models.Model):
         db_table = "email_log"
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["status", "created_at"])]
+
+
+# ─────────────────────────── Posters & invitations ───────────────────────────
+class Poster(TimeStamped):
+    """A poster or invitation designed in the admin editor. The scene is the editor's JSON (layers, background);
+    publishing stores a rendered PNG and opens a public page at /p/<slug>. The slug never changes, so printed
+    QR codes keep working after a rename."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+
+    class Cta(models.TextChoices):
+        NONE = "none", "No button"
+        BOOK = "book", "Book now"
+        WHATSAPP = "whatsapp", "RSVP on WhatsApp"
+        LINK = "link", "Custom link"
+
+    uid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    slug = models.SlugField(max_length=80, unique=True)
+    name = models.CharField(max_length=120, help_text="Name in the admin list (not shown publicly)")
+    width = models.PositiveIntegerField(default=1080)
+    height = models.PositiveIntegerField(default=1350)
+    scene = models.JSONField(default=dict, blank=True, help_text="Editor scene: background and layers")
+    thumbnail = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    assets = models.ManyToManyField(StoredFile, blank=True, related_name="+", help_text="Images uploaded into the design")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    title = models.CharField(max_length=120, blank=True, help_text="Public page heading")
+    description = models.TextField(blank=True, max_length=600)
+    cta_kind = models.CharField(max_length=10, choices=Cta.choices, default=Cta.NONE)
+    cta_label = models.CharField(max_length=40, blank=True)
+    cta_url = models.CharField(max_length=255, blank=True)
+    image = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                              help_text="Published high-resolution PNG")
+    preview = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                help_text="Published WebP for link previews (og:image)")
+    published_at = models.DateTimeField(null=True, blank=True)
+    views = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "posters"
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.name

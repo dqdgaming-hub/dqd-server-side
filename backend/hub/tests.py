@@ -1924,3 +1924,136 @@ class ContactsExportTests(Base):
             self.assertTrue(safe_cell(v).startswith("'"), v)
         self.assertEqual(safe_cell("Asha"), "Asha")
         self.assertEqual(safe_cell(-5), -5)  # real numbers stay numbers
+
+
+class PosterTests(Base):
+    """Posters & invites: permission, drafts, publishing, the public page, views, downloads, sitemap and logs."""
+
+    def png(self, w=216, h=270):
+        buf = BytesIO()
+        Image.new("RGB", (w, h), (30, 150, 210)).save(buf, "PNG")
+        return SimpleUploadedFile("poster.png", buf.getvalue(), content_type="image/png")
+
+    def designer(self, perms=("posters",)):
+        u = User.objects.create_user(email="designer@dqd.test", password=self.password, first_name="Dee", role="admin",
+                                     permissions=list(perms), is_verified=True)
+        return u, self.login("designer@dqd.test")
+
+    def create(self, auth, **data):
+        body = {"name": "Weekend Cup", "width": 1080, "height": 1350, "scene": {"version": 1, "layers": []}, **data}
+        r = self.post("/api/admin/posters", body, **auth)
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def publish(self, auth, pid, **data):
+        return self.client.post(f"/api/admin/posters/{pid}/publish", {"image": self.png(), "title": "Weekend Cup",
+                                                                      "cta_kind": "whatsapp", **data}, **auth)
+
+    def test_needs_the_posters_permission(self):
+        player = self.login("player@dqd.test")
+        self.assertEqual(self.client.get("/api/admin/posters", **player).status_code, 403)
+        User.objects.create_user(email="other@dqd.test", password=self.password, first_name="O", role="admin",
+                                 permissions=["notify"], is_verified=True)
+        other = self.login("other@dqd.test")
+        self.assertEqual(self.client.get("/api/admin/posters", **other).status_code, 403)
+        _, auth = self.designer()
+        self.assertEqual(self.client.get("/api/admin/posters", **auth).status_code, 200)
+        rows = self.client.get("/api/admin/permissions", **auth).json()
+        row = next(r for r in rows if r["key"] == "posters")
+        self.assertEqual((row["label"], row["group"], row["locked"]), ("Posters & invites", "Messages", False))
+
+    def test_draft_lifecycle_and_logs(self):
+        _, auth = self.designer()
+        p = self.create(auth)
+        self.assertTrue(p["slug"].startswith("weekend-cup-"))
+        self.assertEqual(p["status"], "draft")
+        self.assertTrue(p["public_url"].endswith(f"/p/{p['slug']}"))
+        self.assertTrue(ActivityLog.objects.filter(action="poster_created", target="Weekend Cup").exists())
+        # Save the scene, rename (slug stays the same so printed QR codes keep working).
+        r = self.client.patch(f"/api/admin/posters/{p['id']}", {"name": "Weekend Cup 2", "scene": {"layers": [{"id": "a", "type": "text"}]}},
+                              content_type="application/json", **auth)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["slug"], p["slug"])
+        self.assertEqual(r.json()["scene"]["layers"][0]["id"], "a")
+        self.assertTrue(ActivityLog.objects.filter(action="poster_renamed", target="Weekend Cup 2").exists())
+        # Validation sits on the field.
+        r = self.client.patch(f"/api/admin/posters/{p['id']}", {"width": 50}, content_type="application/json", **auth)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("width", r.json()["errors"])
+        r = self.client.patch(f"/api/admin/posters/{p['id']}", {"cta_kind": "link", "cta_url": ""}, content_type="application/json", **auth)
+        self.assertIn("cta_url", r.json()["errors"])
+        r = self.client.patch(f"/api/admin/posters/{p['id']}", {"cta_kind": "link", "cta_url": "javascript:alert(1)"},
+                              content_type="application/json", **auth)
+        self.assertIn("cta_url", r.json()["errors"])
+        # Upload a picture into the design, duplicate, list.
+        r = self.client.post(f"/api/admin/posters/{p['id']}/assets", {"image": self.png()}, **auth)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertIn("/api/files/", r.json()["url"])
+        r = self.post(f"/api/admin/posters/{p['id']}/duplicate", **auth)
+        self.assertEqual(r.status_code, 201)
+        copy = r.json()
+        self.assertNotEqual(copy["slug"], p["slug"])
+        self.assertEqual(copy["name"], "Copy of Weekend Cup 2")
+        self.assertEqual(self.client.get("/api/admin/posters", **auth).json()["count"], 2)
+        # Delete removes the poster; the shared uploaded picture stays for the copy.
+        r = self.client.delete(f"/api/admin/posters/{p['id']}", **auth)
+        self.assertEqual(r.status_code, 204)
+        self.assertTrue(ActivityLog.objects.filter(action="poster_deleted", target="Weekend Cup 2").exists())
+        from hub.models import Poster
+
+        self.assertEqual(Poster.objects.get(uid=copy["id"]).assets.count(), 1)
+        files_before = StoredFile.objects.count()
+        self.client.delete(f"/api/admin/posters/{copy['id']}", **auth)
+        self.assertLess(StoredFile.objects.count(), files_before)
+
+    def test_publish_public_page_views_downloads_and_sitemap(self):
+        _, auth = self.designer()
+        p = self.create(auth)
+        slug = p["slug"]
+        # Drafts are not public.
+        self.assertEqual(self.client.get(f"/api/posters/{slug}").status_code, 404)
+        self.assertNotIn(f"/p/{slug}", self.client.get("/sitemap.xml").content.decode())
+        # Publishing needs a real PNG.
+        bad = SimpleUploadedFile("x.png", b"not an image", content_type="image/png")
+        r = self.client.post(f"/api/admin/posters/{p['id']}/publish", {"image": bad}, **auth)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("image", r.json()["errors"])
+        r = self.publish(auth, p["id"], description="Sunday 4 PM. Prizes!")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["status"], "published")
+        self.assertFalse(r.json()["has_unpublished_changes"])
+        self.assertTrue(ActivityLog.objects.filter(action="poster_published", target="Weekend Cup").exists())
+        # Public page data; views are counted once per visitor, staff previews don't count.
+        hdr = {"HTTP_X_VISITOR_ID": "v-poster"}
+        d = self.client.get(f"/api/posters/{slug}", **hdr).json()
+        self.assertEqual(d["title"], "Weekend Cup")
+        self.assertEqual(d["cta"]["kind"], "whatsapp")
+        self.assertIn("wa.me", d["cta"]["href"])
+        self.assertNotIn("scene", d)
+        self.client.get(f"/api/posters/{slug}", **hdr)
+        self.client.get(f"/api/posters/{slug}", HTTP_X_VISITOR_ID="v-other")
+        self.client.get(f"/api/posters/{slug}", **auth)
+        from hub.models import Poster
+
+        self.assertEqual(Poster.objects.get(slug=slug).views, 2)
+        # Downloads, share card, sitemap.
+        r = self.client.get(f"/api/posters/{slug}.png")
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "image/png"))
+        self.assertIn("attachment", r["Content-Disposition"])
+        r = self.client.get(f"/api/posters/{slug}.pdf")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        html = self.client.get(f"/share/p/{slug}").content.decode()
+        self.assertIn('property="og:image"', html)
+        self.assertIn(f"/p/{slug}", html)
+        self.assertIn(f"/p/{slug}", self.client.get("/sitemap.xml").content.decode())
+        # Editing after publishing shows "unpublished changes"; unpublishing takes the page down.
+        r = self.client.patch(f"/api/admin/posters/{p['id']}", {"scene": {"layers": []}, "name": "Weekend Cup"},
+                              content_type="application/json", **auth)
+        Poster.objects.filter(slug=slug).update(published_at=timezone.now() - timedelta(minutes=5))
+        self.assertTrue(self.client.get(f"/api/admin/posters/{p['id']}", **auth).json()["has_unpublished_changes"])
+        r = self.post(f"/api/admin/posters/{p['id']}/unpublish", **auth)
+        self.assertEqual(r.json()["status"], "draft")
+        self.assertEqual(self.client.get(f"/api/posters/{slug}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/posters/{slug}.png").status_code, 404)
+        self.assertNotIn(f"/p/{slug}", self.client.get("/sitemap.xml").content.decode())
