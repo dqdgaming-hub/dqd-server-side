@@ -7,6 +7,7 @@ import Select from "../../components/Select";
 import { Button, Empty, Field, Modal, Skeleton } from "../../components/ui";
 import { api, API_URL, tokens } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { bytes, fmtDateTime, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 
@@ -129,6 +130,7 @@ function Composer({ mode, email, onSend, onCancel, busy }) {
 
 function ThreadView({ inbox, threadId, labels, onBack, onChanged, reloadRef }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [t, setT] = useState(null);
   const [mode, setMode] = useState(null); // reply | reply_all | forward
   const [busy, setBusy] = useState(false);
@@ -142,7 +144,7 @@ function ThreadView({ inbox, threadId, labels, onBack, onChanged, reloadRef }) {
     try { await api.patch(base, body); msg && toast.ok(msg); onChanged(); if (body.folder) onBack(); else load(); } catch (e) { toast.error(e.message); }
   };
   const remove = async () => {
-    if (!confirm("Delete this conversation for good? This can't be undone.")) return;
+    if (!(await confirm({ title: "Delete this conversation?", message: "It is deleted for good. This can't be undone.", confirmLabel: "Delete", danger: true }))) return;
     try { await api.delete(base); toast.ok("Deleted"); onChanged(); onBack(); } catch (e) { toast.error(e.message); }
   };
   const last = t?.emails?.[t.emails.length - 1];
@@ -223,6 +225,7 @@ function ThreadView({ inbox, threadId, labels, onBack, onChanged, reloadRef }) {
 
 /** Admin → Mail: the Resend inboxes (receive, read, reply, forward, compose, organise), updated live. */
 export function AdminMail() {
+  const confirm = useConfirm();
   useSeo({ title: "Mail", noindex: true });
   const toast = useToast();
   const { user } = useAuth();
@@ -300,7 +303,7 @@ export function AdminMail() {
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const removeLabel = async (l) => {
-    if (!confirm(`Delete the label “${l.name}”? Conversations keep their mail.`)) return;
+    if (!(await confirm({ title: `Delete the label “${l.name}”?`, message: "Conversations keep their mail.", confirmLabel: "Delete label", danger: true }))) return;
     try { await api.delete(`/admin/mail/inboxes/${inbox.id}/labels/${l.id}`); if (labelFilter === l.id) setLabelFilter(""); loadLabels(); } catch (e) { toast.error(e.message); }
   };
 

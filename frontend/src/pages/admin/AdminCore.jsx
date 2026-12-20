@@ -12,6 +12,7 @@ import { Stat } from "../../components/DashShell";
 import { Avatar, Button, Empty, Field, Info, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { EmailUsageCard, useEmailUsage } from "../../components/EmailQuota";
@@ -224,6 +225,7 @@ export function BookingDetail({ code, onClose, onChanged }) {
   const [errors, setErrors] = useState({});
   const toast = useToast();
   const { user } = useAuth();
+  const confirm = useConfirm();
   const sync = (d) => { setB(d); setEndTime(hhmm(d.end_at)); setPaid(d.amount_paid ?? ""); };
   useEffect(() => { if (code) { setB(null); setErrors({}); api.get(`/admin/bookings/${code}`).then((r) => { sync(r.data); setNote(r.data.admin_note || ""); }).catch((e) => toast.error(e.message)); } }, [code]); // eslint-disable-line
   const act = async (op, extra = {}) => {
@@ -238,7 +240,7 @@ export function BookingDetail({ code, onClose, onChanged }) {
     catch (e) { setErrors(e.fields || {}); toast.error(e.message); } finally { setBusy(""); }
   };
   const del = async () => {
-    if (!confirm(`Delete booking ${code} permanently? This can't be undone.`)) return;
+    if (!(await confirm({ title: `Delete booking ${code}?`, message: "It is removed permanently. This can't be undone.", confirmLabel: "Delete booking", danger: true }))) return;
     try { await api.delete(`/admin/bookings/${code}`); toast.ok("Deleted"); onChanged?.(); onClose(); } catch (e) { toast.error(e.message); }
   };
   return (

@@ -4,6 +4,7 @@ import { Stat } from "../../components/DashShell";
 import { Button, Empty, Field, Modal, Segmented, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { fmtDateTime, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Panel } from "./AdminCore";
@@ -46,6 +47,7 @@ function RuleModal({ onClose, onSaved, yourIp }) {
 
 /** Built-in firewall: automatic bans, manual block / allow rules and what the firewall stopped recently. */
 export function AdminFirewall() {
+  const confirm = useConfirm();
   const [d, setD] = useState(null);
   const [add, setAdd] = useState(false);
   const toast = useToast();
@@ -53,7 +55,7 @@ export function AdminFirewall() {
   const load = useCallback(() => api.get("/admin/firewall").then((r) => setD(r.data)).catch(() => {}), []);
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
   const toggle = async (r) => { try { await api.patch(`/admin/firewall/${r.id}`, { active: !r.active }); load(); } catch (e) { toast.error(e.message); } };
-  const remove = async (r) => { if (!confirm(`Remove the ${r.action} rule for ${r.ip}?`)) return; try { await api.delete(`/admin/firewall/${r.id}`); toast.ok("Rule removed"); load(); } catch (e) { toast.error(e.message); } };
+  const remove = async (r) => { if (!(await confirm({ title: "Remove this rule?", message: `Remove the ${r.action} rule for ${r.ip}?`, confirmLabel: "Remove rule", danger: true }))) return; try { await api.delete(`/admin/firewall/${r.id}`); toast.ok("Rule removed"); load(); } catch (e) { toast.error(e.message); } };
   if (!d) return <Skeleton h={320} />;
   const st = d.settings;
   return (

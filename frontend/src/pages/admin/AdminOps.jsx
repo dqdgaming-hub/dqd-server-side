@@ -11,6 +11,7 @@ import { Button, Empty, Field, Info, Modal, Segmented, Skeleton, StatusPill } fr
 import { api, API_URL, download } from "../../lib/api";
 import { LIMITS } from "../../lib/constants";
 import { useAuth, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { bytes, fmtDate, fmtDateTime, fmtHour, inr, isoDate, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
@@ -123,6 +124,7 @@ export function AdminLeads() {
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const ask = useConfirm();
   const [busy, setBusy] = useState(false);
   useSeo({ title: "WhatsApp bookings", noindex: true });
   const load = useCallback(() => {
@@ -143,7 +145,7 @@ export function AdminLeads() {
     } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const reject = async (l) => {
-    if (!confirm && !window.confirm("Mark this WhatsApp request as not going ahead?")) return;
+    if (!confirm && !(await ask({ title: "Reject this request?", message: "Mark this WhatsApp request as not going ahead?", confirmLabel: "Mark as rejected", danger: true }))) return;
     try { await api.post(`/admin/leads/${l.id}/reject`); toast.ok("Marked as rejected"); load(); } catch (e) { toast.error(e.message); }
   };
   return (
@@ -318,6 +320,7 @@ function FinanceModal({ entry, onClose, onSaved }) {
 }
 
 export function AdminFinance() {
+  const confirm = useConfirm();
   const today = new Date();
   const [range, setRange] = useState({ from: isoDate(new Date(today.getFullYear(), today.getMonth(), 1)), to: isoDate(today) });
   const [sum, setSum] = useState(null);
@@ -331,7 +334,7 @@ export function AdminFinance() {
     api.get("/admin/finance", { params: { ...range, ...(kind ? { kind } : {}) } }).then((r) => setRows(r.data)).catch(() => setRows([]));
   }, [range, kind]);
   useEffect(() => { load(); }, [load]);
-  const remove = async (r) => { if (!confirm(`Delete “${r.title}”? This can't be undone.`)) return; try { await api.delete(`/admin/finance/${r.id}`); toast.ok("Entry deleted"); load(); } catch (e) { toast.error(e.message); } };
+  const remove = async (r) => { if (!(await confirm({ title: `Delete “${r.title}”?`, message: "This can't be undone.", confirmLabel: "Delete entry", danger: true }))) return; try { await api.delete(`/admin/finance/${r.id}`); toast.ok("Entry deleted"); load(); } catch (e) { toast.error(e.message); } };
   const totals = useMemo(() => ({
     inc: (rows || []).filter((r) => r.kind === "income").reduce((a, r) => a + Number(r.amount), 0),
     exp: (rows || []).filter((r) => r.kind === "expense").reduce((a, r) => a + Number(r.amount), 0),
@@ -435,7 +438,7 @@ export function AdminLogs() {
           { value: "", label: "Everyone" }, { value: "staff", label: "Staff" }, { value: "players", label: "Players" },
           { value: "visitors", label: "Visitors" }, { value: "system", label: "System" },
         ]} />
-        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+        <div className="row wrap" style={{ gap: 8 }}>
           <label className="row" style={{ gap: 6, flexWrap: "nowrap" }}><span className="hint">From</span><input className="input" type="date" aria-label="From date" style={{ width: 150 }} value={from} onChange={(e) => reset(setFrom)(e.target.value)} /></label>
           <label className="row" style={{ gap: 6, flexWrap: "nowrap" }}><span className="hint">To</span><input className="input" type="date" aria-label="To date" style={{ width: 150 }} value={to} onChange={(e) => reset(setTo)(e.target.value)} /></label>
         </div>

@@ -125,10 +125,17 @@ export function Segmented({ value, onChange, options, layoutId }) {
 }
 
 /* ───────── modal (bottom sheet on phones) ───────── */
-export function Modal({ open, onClose, title, subtitle, children, footer, wide, icon }) {
+export function Modal({ open, onClose, title, subtitle, children, footer, wide, icon, className = "", role = "dialog" }) {
+  const layer = useRef(null);
   useEffect(() => {
     if (!open) return;
-    const k = (e) => e.key === "Escape" && onClose?.();
+    // Escape closes only the top-most window (a confirm opened over a form must not close the form too).
+    const k = (e) => {
+      if (e.key !== "Escape") return;
+      const all = document.querySelectorAll(".overlay");
+      if (layer.current && all.length && all[all.length - 1] !== layer.current) return;
+      onClose?.();
+    };
     window.addEventListener("keydown", k);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -137,8 +144,8 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide, 
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-          <motion.div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}
+        <motion.div ref={layer} className={`overlay ${className}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+          <motion.div className={`modal ${wide ? "wide" : ""}`} role={role} aria-modal="true" aria-label={title}
             initial={{ opacity: 0, y: 40, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 30, scale: 0.98 }}
             transition={{ type: "spring", bounce: 0.18, duration: 0.45 }}>
             <div className="modal-head">

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, Button, Empty, Field, ImagePicker, ItemArt, LucideIcon, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { clean, DAYS, fmtDate, fmtDateTime, fmtMinutes, fmtTime, inr } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import PersonDetail from "./PersonDetail";
@@ -140,6 +141,7 @@ function toFormData(form, fields, image, removeImage) {
 
 /* ───────────────────────── generic CRUD page ───────────────────────── */
 export function CrudPage({ cfg }) {
+  const confirm = useConfirm();
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState(null);
@@ -181,7 +183,7 @@ export function CrudPage({ cfg }) {
   };
   const toggle = async (row) => { try { await api.post(`${cfg.endpoint}/${row.id}/toggle`); load(); } catch (ex) { toast.error(ex.message); } };
   const remove = async (row) => {
-    if (!confirm(`Delete “${clean(row.title || row.name)}”? This can't be undone.`)) return;
+    if (!(await confirm({ title: `Delete “${clean(row.title || row.name)}”?`, message: "This can't be undone.", confirmLabel: "Delete", danger: true }))) return;
     try { await api.delete(`${cfg.endpoint}/${row.id}`); toast.ok("Deleted"); load(); } catch (ex) { toast.error(ex.message); }
   };
   const visible = cfg.fields.filter((f) => !f.show || f.show(form));
@@ -488,17 +490,18 @@ function TempPasswordCard({ info, onClose }) {
 
 function usePeopleActions(base, load, label) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [temp, setTemp] = useState(null);
   const act = async (u, op) => {
     try { await api.post(`${base}/${u.id}/${op}`); toast.ok(op === "unlock" ? "Sign-in unlocked" : op === "toggle" ? (u.status === "active" ? `${u.full_name} suspended` : `${u.full_name} activated`) : "Updated"); load(); }
     catch (e) { toast.error(e.message); }
   };
   const remove = async (u) => {
-    if (!confirm(`Delete ${u.full_name}'s ${label} account? This can't be undone.${label === "customer" ? " Their bookings stay as guest bookings." : ""}`)) return false;
+    if (!(await confirm({ title: `Delete ${u.full_name}'s ${label} account?`, message: `This can't be undone.${label === "customer" ? " Their bookings stay as guest bookings." : ""}`, confirmLabel: "Delete account", danger: true }))) return false;
     try { await api.delete(`${base}/${u.id}`); toast.ok("Account deleted"); load(); return true; } catch (e) { toast.error(e.message); return false; }
   };
   const resetPassword = async (u) => {
-    if (!confirm(`Send ${u.full_name} a new temporary password?`)) return;
+    if (!(await confirm({ title: "Reset password?", message: `Send ${u.full_name} a new temporary password? Their current password stops working.`, confirmLabel: "Send new password" }))) return;
     try {
       const r = await api.post(`${base}/${u.id}/reset-password`);
       if (r.data.temp_password) setTemp({ name: u.full_name, password: r.data.temp_password });
@@ -571,6 +574,7 @@ export function AdminCustomers() {
 }
 
 export function AdminStaff() {
+  const confirm = useConfirm();
   const [rows, load] = usePeople("/admin/staff", {});
   const [perms, setPerms] = useState([]);
   const [edit, setEdit] = useState(null);
@@ -606,9 +610,9 @@ export function AdminStaff() {
   const [roleBusy, setRoleBusy] = useState(null);
   const setRole = async (u, role) => {
     const promote = role === "super_admin";
-    const ok = confirm(promote
-      ? `Make ${u.full_name} a super admin?\n\nThey get every section, including Staff & permissions and Firewall, and can promote or demote other super admins.`
-      : `Make ${u.full_name} staff again?\n\nThey go back to the sections ticked for them before and lose super admin access.`);
+    const ok = await confirm(promote
+      ? { title: `Make ${u.full_name} a super admin?`, message: "They get every section, including Staff & permissions and Firewall, and can promote or demote other super admins.", confirmLabel: "Make super admin" }
+      : { title: `Make ${u.full_name} staff again?`, message: "They go back to the sections ticked for them before and lose super admin access.", confirmLabel: "Make staff", danger: true });
     if (!ok) return;
     setRoleBusy(u.id);
     try {

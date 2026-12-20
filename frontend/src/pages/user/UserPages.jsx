@@ -10,6 +10,7 @@ import { Avatar, Button, Empty, Field, ItemArt, Modal, Segmented, Skeleton, Stat
 import { api, download } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
+import { useConfirm } from "../../components/Dialogs";
 import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 
@@ -32,12 +33,13 @@ function QrImage({ code }) {
 
 export function BookingCard({ b, onChange }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [qr, setQr] = useState(false);
   const [busy, setBusy] = useState(false);
   const ticketReady = ["approved", "checked_in", "completed"].includes(b.status);
   const canCancel = ["pending", "approved"].includes(b.status) && new Date(b.start_at) > new Date();
   const cancel = async () => {
-    if (!confirm(`Cancel booking ${b.code}?`)) return;
+    if (!(await confirm({ title: `Cancel booking ${b.code}?`, message: "Your slot is released for other players.", confirmLabel: "Cancel booking", cancelLabel: "Keep booking", danger: true }))) return;
     setBusy(true);
     try { await api.post(`/me/bookings/${b.code}/cancel`); toast.ok("Booking cancelled"); onChange?.(); }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }

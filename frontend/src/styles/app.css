@@ -281,7 +281,24 @@ p { margin: 0; }
 @media (max-width: 640px) {
   .overlay { align-items: flex-end; padding: 0; }
   .modal { border-radius: 26px 26px 0 0; max-height: 92dvh; }
+  .modal-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
+/* sticky header and footer never cover a field scrolled into view inside a dialog */
+.modal { scroll-padding-block: 76px 96px; overscroll-behavior: contain; }
+
+/* themed confirm / alert / prompt (components/Dialogs.jsx): above any other dialog */
+.overlay.dialog-layer { z-index: 95; }
+.dialog-layer .modal { max-width: 440px; }
+.dialog-layer.is-danger .modal-head .avatar { background: var(--danger-soft); color: var(--danger); }
+.dialog-msg { color: var(--text-2); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.btn.danger.solid { --b-bg: var(--danger-strong); --b-fg: #fff; background: var(--danger-strong); }
+.btn.danger.solid:hover { --b-bg: color-mix(in srgb, var(--danger-strong) 86%, #000); background: color-mix(in srgb, var(--danger-strong) 86%, #000); }
+@media (max-width: 640px) { .dialog-layer .modal-foot > .btn { flex: 1 1 0; min-height: 48px; } }
+
+/* on-screen keyboard open (lib/keyboard.js): dialogs and bottom sheets shrink to the visible area above it */
+html.kb-open .overlay { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); }
+html.kb-open .modal { max-height: 100%; }
+@media (max-width: 640px) { html.kb-open .modal-foot { padding-bottom: 12px; } }
 
 /* ───────── tooltip (i button) ───────── */
 .info { position: relative; display: inline-flex; }
@@ -601,6 +618,10 @@ a.card:hover, button.card:hover { transform: translateY(-2px); border-color: var
 .segmented button.on { color: var(--text); }
 .segmented .seg-bg { background: var(--surface); border-color: var(--line-strong); }
 :root[data-theme="dark"] .segmented .seg-bg { background: var(--surface-raised); }
+/* a long segmented control scrolls sideways inside itself instead of widening the page */
+.segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.segmented::-webkit-scrollbar { display: none; }
+
 
 /* Dialogs & sticky bars need a solid surface so content never shows through */
 .overlay { background: rgb(var(--scrim) / 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -685,6 +706,8 @@ a.card:hover, button.card:hover { transform: translateY(-2px); border-color: var
   .dash-tab.fab.on .tab-ic { box-shadow: 0 0 0 5px var(--surface-solid), 0 0 0 8px var(--primary-soft), 0 12px 24px -8px color-mix(in srgb, var(--primary) 75%, transparent); }
   .dash-main { padding-bottom: calc(118px + env(safe-area-inset-bottom)) !important; }
   .dash-top { display: none !important; }
+  /* fields scrolled into view (keyboard, validation) stop below the sticky top app bar */
+  html:has(.dash-mbar) { scroll-padding-top: 76px; }
 }
 @media (max-width: 720px) and (prefers-reduced-motion: reduce) { .dash-tabs, .tab-ic { transition: none; } }
 
@@ -704,6 +727,51 @@ a.card:hover, button.card:hover { transform: translateY(-2px); border-color: var
 .more-grid > a.on .more-ic { background: var(--primary); color: var(--on-primary); }
 .more-grid > .danger { color: var(--danger); }
 .more-grid > .danger .more-ic { background: var(--danger-soft); color: var(--danger); }
+/* admin categories fold like the sidebar's side-group: tap a heading to open it */
+.more-sheet:has(.more-group.fold) { gap: 6px; }
+.more-group.fold { border: 1px solid var(--line); border-radius: var(--r-lg); background: color-mix(in srgb, var(--text) 3%, transparent); }
+.more-group.fold.open { border-color: var(--line-strong); }
+.more-group:not(.fold) .more-label { margin-top: 10px; }
+.more-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: var(--r-lg); background: none;
+  color: var(--text-2); font: 800 12px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; transition: color .2s var(--ease), background-color .2s var(--ease); }
+.more-head:hover { background: var(--hover); color: var(--text); }
+.more-head:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.more-head.has-active { color: var(--primary-ink); }
+.more-head-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-head-count { min-width: 24px; padding: 3px 7px; border-radius: var(--r-pill); font-size: 11px; letter-spacing: 0; text-align: center;
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); }
+.more-head .more-badge { letter-spacing: 0; }
+.more-head-caret { flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform .24s var(--ease); }
+.more-group.open .more-head-caret { transform: rotate(0deg); }
+.more-fold { overflow: hidden; }
+.more-fold > .more-grid { padding: 2px 8px 10px; }
+@media (prefers-reduced-motion: reduce) { .more-head-caret { transition: none; } }
+
+/* ───────── first-visit dashboard tour (components/Tour.jsx) ───────── */
+.tour-layer { position: fixed; inset: 0; z-index: 100; }
+.tour-scrim { position: absolute; inset: 0; background: rgb(var(--scrim) / 0.6); }
+.tour-spot { position: absolute; border-radius: var(--r-lg); pointer-events: none;
+  box-shadow: 0 0 0 2px var(--primary), 0 0 0 7px var(--primary-soft), 0 0 0 200vmax rgb(var(--scrim) / 0.6); }
+.tour-card { position: absolute; width: min(340px, calc(100vw - 24px)); padding: 16px 16px 14px; border-radius: var(--r-xl);
+  background: var(--surface-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow); color: var(--text); }
+.tour-card h3 { margin: 10px 0 6px; font-family: var(--display); font-size: 22px; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
+.tour-card p { margin: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.55; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px 0 0; }
+.tour-count { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--primary-ink); }
+.tour-skip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--text); font: 700 13px/1 var(--font); cursor: pointer; transition: background-color .2s var(--ease); }
+.tour-skip:hover { background: var(--hover); }
+.tour-skip:focus-visible, .tour-nav .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tour-dots { display: flex; gap: 6px; margin: 14px 0 12px; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--surface-3); transition: width .2s var(--ease), background-color .2s var(--ease); }
+.tour-dots i.done { background: color-mix(in srgb, var(--primary) 55%, transparent); }
+.tour-dots i.on { width: 20px; border-radius: var(--r-pill); background: var(--primary); }
+.tour-nav { display: flex; justify-content: space-between; gap: 10px; }
+.tour-nav .btn { min-height: 44px; }
+.tour-nav .btn[disabled] { visibility: hidden; }
+@media (max-width: 480px) { .tour-nav .btn { flex: 1 1 0; justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { .tour-dots i { transition: none; } }
 
 /* ───────── Login: glass card over a full-bleed photo ───────── */
 .login-scene { position: fixed; inset: 0; z-index: -1; }
@@ -1461,6 +1529,8 @@ a.g-chip:hover { border-color: var(--primary); }
   .pf-save { position: sticky; bottom: var(--tabbar-space); z-index: 5; margin: 16px -16px -16px; padding: 12px 16px; border-radius: 0 0 20px 20px; background: var(--surface-solid); }
   .pf-save .btn { flex: 1; }
   .pf-save .hint { display: none; }
+  /* while typing, the save bar drops back into the flow so it can't sit on top of the field */
+  html.kb-open .pf-save { position: static; margin-bottom: 0; }
 }
 
 /* private theatre section */
@@ -2690,3 +2760,31 @@ a.g-chip:hover { border-color: var(--primary); }
 @media (max-width: 720px) { .sa-fog { height: 80px; } }
 .sa-web { color: #e9e4fb; }
 :root[data-theme="light"] .sa-web { color: #6b5a8e; }
+
+/* ───────── touch targets (kept last so it wins over the size rules above) ─────────
+   Touch screens and phones: every tap target is at least 44px, and fields use 16px text so iOS doesn't zoom on focus. */
+@media (max-width: 720px), (pointer: coarse) {
+  :root { --btn-h-sm: 44px; }
+  .btn.sm { height: 44px; }
+  .btn.icon.sm { width: 44px; }
+  .segmented button { height: 44px; }
+  .pf-chips button { height: 44px; }
+  .date-sm { height: 44px !important; }
+  .wiz-steps button { min-height: 44px; }
+  .input, .select, .textarea { font-size: 16px; }
+  .btn.icon { width: 44px; }
+  .pmenu-btn { min-width: 44px; min-height: 44px; }
+  .foot-cookie { display: inline-flex; align-items: center; min-height: 44px; }
+  /* banner dots: 34 x 44 tap area around the same 6px bar */
+  .hb-dots { gap: 0; bottom: 5px; }
+  .hero-banner.compact .hb-dots { bottom: -1px; }
+  .hb-dot { width: 34px; height: 44px; }
+  .hb-dot.on { width: 58px; }
+  .hb-dot::before { left: 6px; right: 6px; top: 19px; }
+  .hb-dot-fill { inset: 19px auto 19px 6px; max-width: calc(100% - 12px); }
+  .auth-back, .auth-top .theme-toggle { width: 44px; height: 44px; }
+  .seg-pick button { min-height: 44px; }
+  .star-btn { min-width: 44px; min-height: 44px; }
+  /* touch tablets keep the sidebar: give its rows a full-size target too */
+  .side-link, .side-group-btn, .quick-find { min-height: 44px; }
+}
