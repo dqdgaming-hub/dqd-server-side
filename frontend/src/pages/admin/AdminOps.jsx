@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import {
-  Activity, AlertTriangle, Cake, CalendarHeart, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Gauge, HardDrive, Mail, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, Trash2, Upload, Users, Wifi, XCircle,
+  Activity, AlertTriangle, Bug, Cake, CalendarHeart, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Gauge, HardDrive, Layers, Mail, MemoryStick, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, Trash2, Upload, Users, Wifi, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -15,6 +15,7 @@ import { useConfirm } from "../../components/Dialogs";
 import { bytes, fmtDate, fmtDateTime, fmtHour, inr, isoDate, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
+import { InfoText, Meter, TopList } from "./Insights";
 
 import Select, { Combobox } from "../../components/Select";
 /* ───────────────────────── closed today switch ───────────────────────── */
@@ -494,6 +495,182 @@ function useFrontendVitals() {
   };
 }
 
+/* ───────── vitals: server detail (CPU, memory, storage, database, Redis, Celery, uptime, version) ───────── */
+const dur = (s) => {
+  if (s == null) return "—";
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+};
+const pctText = (p) => (p == null ? "—" : `${Math.round(p)}%`);
+const SYS_SOURCE = "Read live from the API server on every refresh (psutil, with /proc and the standard library as fallback).";
+
+function KV({ rows }) {
+  return <div className="kv-grid">{rows.map(([l, v]) => <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{v ?? "—"}</b></div>)}</div>;
+}
+
+function UsageLine({ label, used, total, percent, note }) {
+  return (
+    <div className="vol">
+      <div className="row between" style={{ gap: 8, fontSize: 13.5 }}><b>{label}</b><span className="mono">{total ? `${bytes(used)} / ${bytes(total)} · ${pctText(percent)}` : "—"}</span></div>
+      {total ? <Meter percent={percent} label={`${label} ${pctText(percent)} used`} /> : null}
+      {note && <span className="vol-path">{note}</span>}
+    </div>
+  );
+}
+
+function ServerDetail({ s }) {
+  const { cpu = {}, memory = {}, volumes = { named: [], mounts: [] }, database: db = {}, redis = {}, celery = {}, uptime = {}, version = {} } = s;
+  return (
+    <>
+      {!s.psutil && <div className="card" style={{ padding: 12, background: "var(--warn-soft)" }}><AlertTriangle size={16} style={{ color: "var(--warn)", verticalAlign: -3 }} /> psutil isn't installed on the server, so some numbers are estimates or missing. Install it from requirements.txt.</div>}
+      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))" }}>
+        <Panel title={<><Cpu size={16} /> CPU</>} info={<InfoText what="Processor cores, how busy they are right now and the load average (jobs waiting for a core; above the core count means the server is overloaded)." when="Usage: since the last refresh. Load: last 1, 5 and 15 minutes" source={SYS_SOURCE} />}>
+          <div className="row between" style={{ fontSize: 13.5, marginBottom: 6 }}><span>Usage{cpu.estimated ? " (estimated from load)" : ""}</span><b className="mono">{pctText(cpu.percent)}</b></div>
+          <Meter percent={cpu.percent} label="CPU usage" />
+          <div style={{ marginTop: 12 }}><KV rows={[["Cores", cpu.physical ? `${cpu.count} (${cpu.physical} physical)` : cpu.count], ["Load average", cpu.load_avg ? cpu.load_avg.join(" · ") : "n/a"]]} /></div>
+        </Panel>
+        <Panel title={<><MemoryStick size={16} /> Memory</>} info={<InfoText what="RAM in use and still available, swap (disk used as overflow memory — heavy use slows everything down) and how much this API process uses." when="Right now" source={SYS_SOURCE} />}>
+          <div className="stack" style={{ gap: 8 }}>
+            <UsageLine label="RAM" used={memory.ram?.used} total={memory.ram?.total} percent={memory.ram?.percent} note={memory.ram ? `${bytes(memory.ram.available)} available` : "Not available"} />
+            <UsageLine label="Swap" used={memory.swap?.used} total={memory.swap?.total} percent={memory.swap?.percent} note={memory.swap && !memory.swap.total ? "No swap configured" : ""} />
+            <KV rows={[["This API process", memory.process_rss != null ? bytes(memory.process_rss) : "—"], ["Process id", memory.process_pid]]} />
+          </div>
+        </Panel>
+      </div>
+      <Panel title={<><HardDrive size={16} /> Storage</>} info={<InfoText what="Space on each disk the app uses: the app's own disk, the database data, uploads and backups, then every mounted volume the server can see. Bars turn amber at 75% and red at 90%." when="Right now" source={`${SYS_SOURCE} Uploads are stored encrypted inside the database, so they count towards the database size.`} />}>
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 8 }}>
+          {volumes.named.map((v) => <UsageLine key={v.key} label={v.label} used={v.used} total={v.total} percent={v.percent} note={v.note || v.path} />)}
+        </div>
+        {volumes.mounts.length > 0 && (
+          <>
+            <h4 className="hint" style={{ margin: "14px 0 8px", fontWeight: 700 }}>All mounted volumes</h4>
+            <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 8 }}>
+              {volumes.mounts.map((v) => <UsageLine key={v.mount + v.device} label={v.mount} used={v.used} total={v.total} percent={v.percent} note={[v.device, v.fstype].filter(Boolean).join(" · ")} />)}
+            </div>
+          </>
+        )}
+      </Panel>
+      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))" }}>
+        <Panel title={<><Database size={16} /> Database</>} info={<InfoText what="Database engine, total size on disk (PostgreSQL pg_database_size, or the SQLite file), open connections and the largest tables. Encrypted uploads live inside it." when="Right now" source="Queried from the database on every refresh" />}>
+          <KV rows={[["Engine", `${db.vendor || "—"}${db.version ? ` ${db.version}` : ""}`], ["Size", db.size != null ? bytes(db.size) : "—"], ["Connections", db.connections], ["Encrypted files", db.files != null ? `${db.files} · ${bytes(db.files_bytes || 0)}` : "—"]]} />
+          {db.tables?.length > 0 && <div style={{ marginTop: 12 }}><TopList rows={db.tables.map((t) => ({ key: t.name, label: t.name, value: Math.round(t.size / 1024) }))} unit=" KB" /></div>}
+        </Panel>
+        <Panel title={<><Layers size={16} /> Redis & Celery</>} info={<InfoText what="Redis holds the cache, rate limits, live-café updates and the background-job queue. Celery workers run background jobs (emails, backups, reminders); 0 workers means those jobs wait." when="Right now" source="Redis INFO and a Celery worker ping" />}>
+          {!redis.configured ? <p className="muted" style={{ marginBottom: 10 }}>Redis isn't configured: the cache is in memory and jobs run inline.</p>
+            : redis.ok === false ? <p style={{ color: "var(--danger)", marginBottom: 10 }}>Redis is unreachable ({redis.error}).</p>
+              : (
+                <div className="stack" style={{ gap: 8, marginBottom: 10 }}>
+                  <UsageLine label="Redis memory" used={redis.used_memory} total={redis.max_memory} percent={redis.max_memory ? (redis.used_memory / redis.max_memory) * 100 : null}
+                    note={`${bytes(redis.used_memory || 0)} used · peak ${bytes(redis.peak_memory || 0)}${redis.max_memory ? "" : " · no memory limit set"}`} />
+                  <KV rows={[["Version", redis.version], ["Clients", redis.clients], ["Keys", redis.keys], ["Up for", dur(redis.uptime_seconds)]]} />
+                </div>
+              )}
+          <KV rows={[["Celery workers", celery.eager ? "inline (no workers)" : celery.workers ?? "—"], ["Job mode", celery.eager ? "Inline" : "Queue"]]} />
+        </Panel>
+        <Panel title={<><Clock3 size={16} /> Uptime & version</>} info={<InfoText what="How long the API process, its container and the host machine have been running, and which version of the app is deployed." when="Right now" source="The API server (APP_VERSION / GIT_COMMIT settings for the version)" />}>
+          <KV rows={[["API process", dur(uptime.app_seconds)], ["Container", dur(uptime.container_seconds)], ["Host", dur(uptime.host_seconds)],
+            ["App version", `${version.app || "—"}${version.commit ? ` (${version.commit})` : ""}`], ["Python", version.python], ["Django", version.django],
+            ["OS", version.os], ["Host name", version.host], ["In Docker", version.in_docker ? "Yes" : "No"], ["psutil", version.psutil || "not installed"]]} />
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+/* ───────── vitals: crash reports (server 500s + browser crashes) ───────── */
+const CRASH_LIMIT = 20;
+
+function CrashDetail({ id, onClose, onChanged }) {
+  const toast = useToast();
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setR(null); if (id) api.get(`/admin/errors/${id}`).then((x) => setR(x.data)).catch(() => onClose()); }, [id, onClose]);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const x = await api.post(`/admin/errors/${id}`, { resolved: !r.resolved });
+      setR(x.data);
+      toast.ok(x.data.resolved ? "Marked as resolved" : "Opened again");
+      onChanged();
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open={!!id} onClose={onClose} wide icon={<Bug size={18} />} title={r ? r.exc_type || "Crash" : "Crash report"}
+      subtitle={r ? `${r.source === "server" ? "Server" : "Browser"} · ${r.occurrences}× · last ${fmtDateTime(r.last_seen_at)}` : ""}
+      footer={r && <Button className={r.resolved ? "" : "primary"} loading={busy} onClick={toggle}>{r.resolved ? "Open again" : <><CheckCircle2 size={16} /> Mark resolved</>}</Button>}>
+      {!r ? <Skeleton h={240} /> : (
+        <div className="stack" style={{ gap: 12 }}>
+          <p className="crash-msg"><b>{r.message}</b></p>
+          <p className="hint mono" style={{ overflowWrap: "anywhere" }}>{r.method ? `${r.method} ` : ""}{r.path || "—"}</p>
+          <KV rows={[["First seen", fmtDateTime(r.created_at)], ["Occurrences", r.occurrences],
+            ["Signed-in user", r.user ? `${r.user.name} (${r.user.role})` : "Visitor / none"], ["App version", r.release || "—"],
+            ["Status", r.resolved ? `Resolved by ${r.resolved_by || "—"} ${r.resolved_at ? timeAgo(r.resolved_at) : ""}` : "Open"]]} />
+          {r.user_agent && <p className="hint" style={{ overflowWrap: "anywhere" }}>{r.user_agent}</p>}
+          <div>
+            <div className="row between" style={{ marginBottom: 6 }}><b style={{ fontSize: 14 }}>{r.source === "server" ? "Traceback" : "Stack trace"}</b><span className="hint">Trimmed and scrubbed of emails, numbers and secrets</span></div>
+            <pre className="traceback">{r.traceback || "No stack trace was sent."}</pre>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function CrashReports({ refreshKey }) {
+  const [source, setSource] = useState("");
+  const [status, setStatus] = useState("open");
+  const [q, setQ] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(null);
+  const ref = useRef(null);
+  const load = useCallback(() => api.get("/admin/errors", { silent: true, params: { source: source || undefined, status, q: q || undefined, offset, limit: CRASH_LIMIT } })
+    .then((r) => { setData(r.data); setFailed(false); }).catch(() => setFailed(true)), [source, status, q, offset]);
+  useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q, refreshKey]);
+  useEffect(() => { setOffset(0); }, [source, status, q]);
+  useEffect(() => { if (data && window.location.hash === "#crashes") ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [!!data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const c = data?.counts;
+  const closeDetail = useCallback(() => setOpen(null), []);
+  return (
+    <div id="crashes" ref={ref} style={{ scrollMarginTop: 80 }}>
+      <Panel title={<><Bug size={16} /> Crash reports</>}
+        action={c && <div className="row" style={{ gap: 6 }}><span className={`pill ${c.open ? "danger" : "success"}`}>{c.open} open</span><span className="pill">{c.last_24h} in 24h</span></div>}
+        info={<InfoText what="Unhandled server errors (HTTP 500) and crashes in visitors' browsers. Identical crashes are grouped with a count. Open one to see the trimmed traceback, then mark it resolved once fixed; if it happens again it opens a new report. Never stores passwords, tokens, form values or request bodies." when={`Newest reports first; the newest 500 are kept, resolved ones for 90 days`} source="The API server's error handler, and the website's error boundary, window.onerror and unhandled promise rejections (rate-limited)" />}>
+        <div className="row wrap" style={{ gap: 10, marginBottom: 12 }}>
+          <Segmented value={status} onChange={setStatus} layoutId="crash-status" options={[{ value: "open", label: "Open" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All" }]} />
+          <Segmented value={source} onChange={setSource} layoutId="crash-source" options={[{ value: "", label: "Everywhere" }, { value: "server", label: `Server${c ? ` · ${c.server_open}` : ""}` }, { value: "browser", label: `Browser${c ? ` · ${c.browser_open}` : ""}` }]} />
+          <div className="input-wrap" style={{ flex: "1 1 200px", maxWidth: 320 }}><Search size={17} /><input className="input" aria-label="Search crash reports" placeholder="Search message, type or path" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        </div>
+        {!data ? (failed ? <Empty icon="Inbox" title="Couldn't load crash reports" action={<button className="btn" onClick={load}><RefreshCcw size={15} /> Try again</button>} /> : <Skeleton h={180} />)
+          : !data.results.length ? <Empty icon="Sparkles" title={status === "open" ? "No open crashes" : "Nothing here"}>{status === "open" ? "Nothing has crashed since the last fix. Nice." : "Try another filter."}</Empty> : (
+            <div className="stack" style={{ gap: 6 }}>
+              {data.results.map((r) => (
+                <button key={r.id} type="button" className={`crash-row ${r.resolved ? "resolved" : ""}`} onClick={() => setOpen(r.id)}>
+                  <span className={`pill ${r.source === "server" ? "danger" : "warn"}`}>{r.source}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="crash-msg"><b>{r.exc_type}</b> <span className="muted">{r.message}</span></div>
+                    <div className="hint">{r.method ? `${r.method} ` : ""}{r.path || "—"} · {timeAgo(r.last_seen_at)}{r.user ? ` · ${r.user.name}` : ""}</div>
+                  </div>
+                  <span className="pill mono" title="Occurrences">{r.occurrences}×</span>
+                  {r.resolved && <CheckCircle2 size={16} style={{ color: "var(--success)", flex: "none" }} aria-label="Resolved" />}
+                </button>
+              ))}
+            </div>
+          )}
+        {data && data.count > CRASH_LIMIT && (
+          <div className="row" style={{ justifyContent: "center", marginTop: 10 }}>
+            <button className="btn sm" disabled={!offset} onClick={() => setOffset(offset - CRASH_LIMIT)}>Newer</button>
+            <span className="hint">{offset + 1}–{Math.min(offset + CRASH_LIMIT, data.count)} of {data.count}</span>
+            <button className="btn sm" disabled={offset + CRASH_LIMIT >= data.count} onClick={() => setOffset(offset + CRASH_LIMIT)}>Older</button>
+          </div>
+        )}
+      </Panel>
+      <CrashDetail id={open} onClose={closeDetail} onChanged={load} />
+    </div>
+  );
+}
+
 export function AdminVitals() {
   const [v, setV] = useState(null);
   const [pings, setPings] = useState([]);
@@ -565,14 +742,8 @@ export function AdminVitals() {
           )}
         </Panel>
       </div>
-      {v && (
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-          <Stat icon={HardDrive} label="Disk free" value={bytes(v.storage.disk_free)} hint={`of ${bytes(v.storage.disk_total)}`} tone="ice" />
-          <Stat icon={Database} label="Database size" value={v.storage.db_bytes != null ? bytes(v.storage.db_bytes) : v.server.os.split(" ")[0]} hint={`${v.counts.bookings} bookings · ${v.counts.logs} logs`} tone="mint" i={1} />
-          <Stat icon={Upload} label="Encrypted files" value={v.storage.files} hint={bytes(v.storage.files_bytes)} tone="lime" i={2} />
-          <Stat icon={Cpu} label="Runtime" value={`Py ${v.server.python}`} hint={`Django ${v.server.django} · ${v.server.os}`} i={3} />
-        </div>
-      )}
+      {v?.system ? <ServerDetail s={v.system} /> : !v && <Skeleton h={260} />}
+      <CrashReports refreshKey={v?.crashes?.open} />
     </div>
   );
 }

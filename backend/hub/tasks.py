@@ -113,7 +113,13 @@ def _cleanup():
     visitors = Visitor.objects.filter(user=None, updated_at__lt=now - timedelta(days=365)).delete()[0]
     # Page views are high-volume; keep 90 days of them. Every other activity log is kept.
     page_views = ActivityLog.objects.filter(action="page_view", created_at__lt=now - timedelta(days=90)).delete()[0]
-    return {"otps": otps, "visitors": visitors, "page_views": page_views}
+    # Aggregate view counters (no personal data): ~13 months. Resolved crash reports: 90 days.
+    from hub.models import ErrorReport
+    from hub.services import viewcounts
+
+    view_days = viewcounts.prune()
+    crashes = ErrorReport.objects.filter(resolved=True, last_seen_at__lt=now - timedelta(days=90)).delete()[0]
+    return {"otps": otps, "visitors": visitors, "page_views": page_views, "view_days": view_days, "crash_reports": crashes}
 
 
 

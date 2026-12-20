@@ -1,11 +1,11 @@
 import { motion } from "framer-motion";
 import { Html5Qrcode } from "html5-qrcode";
 import {
-  Activity, AlertTriangle, BadgeCheck, CalendarClock, Camera, CameraOff, Check, CheckCircle2, Coins, Download, Eye,
-  IndianRupee, MonitorPlay, Plus, RefreshCcw, Search, Trash2, Users, X, XCircle,
+  Activity, AlertTriangle, BadgeCheck, Bug, CalendarClock, CalendarPlus, Camera, CameraOff, Check, CheckCircle2, Coins, Download, Eye,
+  IndianRupee, MessageCircle, MonitorPlay, Plus, Radio, RefreshCcw, Search, Send, Star, Trash2, UserPlus, Users, X, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import BookingFlow from "../../booking/BookingFlow";
 import { Stat } from "../../components/DashShell";
@@ -18,6 +18,7 @@ import { useSeo } from "../../lib/seo";
 import { EmailUsageCard, useEmailUsage } from "../../components/EmailQuota";
 import PersonDetail, { DeviceIcon, deviceText } from "./PersonDetail";
 import WhatsAppSend from "../../components/WhatsAppSend";
+import { DailyArea, InfoText, Meter, SERIES, TopList, Trend, ViewCounts } from "./Insights";
 
 import Select from "../../components/Select";
 export const CHART = ["var(--ice)", "var(--mint)", "var(--lime)", "#F59E0B", "#34D399", "#94A3B8"];
@@ -28,7 +29,7 @@ export function Panel({ title, info, action, children, style }) {
     <div className="card" style={{ padding: 18, ...style }}>
       {(title || action) && (
         <div className="row between" style={{ marginBottom: 12 }}>
-          <h3 style={{ fontSize: 16 }} className="row">{title}{info && <Info>{info}</Info>}</h3>
+          <h3 style={{ fontSize: 16 }} className="row">{title}{info && <Info wide={typeof info !== "string"} label={`About: ${typeof title === "string" ? title : "this card"}`}>{info}</Info>}</h3>
           {action}
         </div>
       )}
@@ -85,48 +86,77 @@ function OnlineNow() {
   );
 }
 
+const pct = (n) => `${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`;
+const num = (n) => Number(n || 0).toLocaleString("en-IN");
+const statusLabel = (s) => String(s || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
 export function AdminDashboard() {
   const [d, setD] = useState(null);
+  const [failed, setFailed] = useState(false);
   const { can } = useAuth();
   useSeo({ title: "Admin dashboard", noindex: true });
-  const load = useCallback(() => api.get("/admin/dashboard", { silent: true }).then((r) => setD(r.data)).catch(() => {}), []);
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
-  if (!d) return <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>{[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} h={110} />)}</div>;
+  const load = useCallback(() => api.get("/admin/dashboard", { silent: true }).then((r) => { setD(r.data); setFailed(false); }).catch(() => setFailed(true)), []);
+  useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load(); }, 60000); return () => clearInterval(t); }, [load]);
+  if (!d && failed) return <Empty icon="Inbox" title="Couldn't load the dashboard" action={<button className="btn" onClick={load}><RefreshCcw size={15} /> Try again</button>}>Check your connection and try again.</Empty>;
+  if (!d) return <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 200px),1fr))" }}>{[1, 2, 3, 4, 5, 6, 7, 8].map((i) => <Skeleton key={i} h={110} />)}</div>;
   const k = d.kpis;
+  const bk = d.bookings || {};
   const hours = Array.from({ length: 24 }, (_, h) => ({ h: `${((h + 11) % 12) + 1}${h < 12 ? "a" : "p"}`, n: d.peak_hours.find((x) => x.h === h)?.n || 0 })).filter((x, i) => i >= 9);
+  const show = { finance: can("finance") && d.revenue, users: can("users") && d.signups, visitors: can("visitors") && d.traffic, leads: can("leads") && d.leads,
+    loyalty: can("loyalty") && d.loyalty, feedback: can("feedback") && d.feedback, notify: can("notify") && d.messages, logs: can("logs") && d.recent_activity,
+    errors: (can("vitals") || can("logs")) && d.errors, bookings: can("bookings") && d.upcoming };
+  const grid = (min) => ({ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))` });
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
-        <Stat icon={CalendarClock} label="Today's bookings" value={k.today_bookings} hint={`${k.checked_in_today} checked in`} />
-        <Stat icon={AlertTriangle} label="Waiting approval" value={k.pending} hint="Pending bookings" tone="warn" i={1} />
-        <Stat icon={IndianRupee} label="Revenue this month" value={inr(k.month_revenue)} hint={`${k.month_bookings} bookings`} tone="mint" i={2} />
-        <Stat icon={MonitorPlay} label="Occupancy today" value={`${k.occupancy_today}%`} hint={`${k.active_screens} active screens`} tone="lime" i={3} />
-        <Stat icon={Users} label="Customers" value={k.customers} hint={`+${k.new_customers_7d} this week`} i={4} />
-        <Stat icon={Eye} label="Visitors (7d)" value={k.visitors_7d} hint={`${k.leads_7d} WhatsApp leads`} tone="mint" i={5} />
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <p className="hint">Updated {timeAgo(d.generated_at)} · refreshes every minute. Tap <Info size={11} label="What the i buttons do">Each card has an i button like this one: it says what the card shows, the time window and where the numbers come from.</Info> on any card to see what it shows.</p>
+        <button className="btn sm ghost" onClick={load}><RefreshCcw size={14} /> Refresh</button>
       </div>
+
+      <div className="stat-row" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        <Stat icon={CalendarClock} label="Today's bookings" value={k.today_bookings} hint={`${k.checked_in_today} checked in`}
+          info={<InfoText what="Bookings playing today that are pending, approved, checked in or completed." when="Today, by play date" source="Bookings" />} />
+        <Stat icon={AlertTriangle} label="Waiting approval" value={k.pending} hint="Pending bookings" tone="warn" i={1}
+          info={<InfoText what="Booking requests that still need a staff member to approve or reject them." when="All dates" source="Bookings with status Pending" />} />
+        <Stat icon={CalendarPlus} label="Bookings made, 7 days" value={bk.made_7d ?? 0} hint={<>{bk.made_today ?? 0} today · <Trend now={bk.made_7d} prev={bk.made_prev_7d} /></>} tone="success" i={2}
+          info={<InfoText what="New bookings created (website, WhatsApp, desk), any status, compared with the 7 days before." when="Last 7 days, by the day the booking was made" source="Bookings" />} />
+        <Stat icon={MonitorPlay} label="Occupancy today" value={`${k.occupancy_today}%`} hint={`${k.active_screens} active screens`} tone="lime" i={3}
+          info={<InfoText what="Hours booked on screens today divided by the hours all active screens are open." when="Today's opening hours" source="Bookings and Screens & spaces" />} />
+        {show.finance && <Stat icon={IndianRupee} label="Revenue this month" value={inr(k.month_revenue)} hint={`${k.month_bookings} bookings`} tone="mint" i={4}
+          info={<InfoText what="Money taken for paid bookings: the amount staff entered, otherwise the booking total." when="This calendar month, by play date" source="Paid bookings (Revenue & expenses has the full picture)" />} />}
+        {show.users && <Stat icon={UserPlus} label="New sign-ups, 7 days" value={d.signups.d7} hint={`${num(d.signups.total)} players in total`} i={5}
+          info={<InfoText what="Player accounts created, with email or Google." when="Last 7 days" source="Customer accounts" />} />}
+        {show.visitors && <Stat icon={Radio} label="Visitors on the site now" value={d.traffic.online_now} hint={`${d.traffic.visitors_today} today · ${d.traffic.visitors_7d} in 7 days`} tone="success" i={6}
+          info={<InfoText what="Browsers that opened a page recently. Only visitors who accepted tracking on the cookie banner are counted." when={`Last ${d.traffic.online_window_minutes} minutes`} source="Website visitors" />} />}
+        {show.leads && <Stat icon={MessageCircle} label="WhatsApp leads, 7 days" value={d.leads.d7} hint={`${d.leads.waiting} waiting · ${pct(d.leads.conversion_30d)} confirmed (30d)`} tone="warn" i={7}
+          info={<InfoText what="People who pressed “Book on WhatsApp” without an account. Conversion = confirmed ÷ all leads in 30 days." when="Last 7 days (conversion: 30 days)" source="WhatsApp bookings" />} />}
+      </div>
+
       {(can("users") || can("visitors")) && <OnlineNow />}
       <DashEmailUsage />
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))" }}>
-        <Panel title="Bookings & revenue — last 30 days" info="Counts every active booking by its play date. Revenue includes unpaid bookings.">
+
+      <div className="grid" style={grid(420)}>
+        <Panel title={show.finance ? "Bookings & revenue — last 30 days" : "Bookings — last 30 days"}
+          info={<InfoText what={`Active bookings per play date${show.finance ? ", with the booking totals (including unpaid bookings) on a second scale" : ""}.`} when="Last 30 days" source="Bookings (pending, approved, checked in, completed)" />}>
           <div style={{ height: 240 }}>
             <ResponsiveContainer>
               <AreaChart data={d.trend} margin={{ left: -18, right: 6 }}>
                 <defs>
                   <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--ice)" stopOpacity={0.45} /><stop offset="1" stopColor="var(--ice)" stopOpacity={0} /></linearGradient>
-                  <linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--mint)" stopOpacity={0.35} /><stop offset="1" stopColor="var(--mint)" stopOpacity={0} /></linearGradient>
+                  <linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--success)" stopOpacity={0.35} /><stop offset="1" stopColor="var(--success)" stopOpacity={0} /></linearGradient>
                 </defs>
                 <CartesianGrid stroke="var(--line)" vertical={false} />
                 <XAxis dataKey="date" tickFormatter={(v) => v.slice(8)} stroke="var(--muted)" fontSize={11} tickLine={false} />
                 <YAxis yAxisId="a" stroke="var(--muted)" fontSize={11} tickLine={false} allowDecimals={false} />
                 <YAxis yAxisId="b" orientation="right" hide />
-                <Tooltip {...tooltipStyle} formatter={(v, n) => (n === "revenue" ? inr(v) : v)} />
-                <Area yAxisId="b" type="monotone" dataKey="revenue" stroke="var(--mint)" fill="url(#gb)" strokeWidth={2} />
+                <Tooltip {...tooltipStyle} labelFormatter={(v) => fmtDate(v)} formatter={(v, n) => (n === "revenue" ? [inr(v), "Revenue"] : [v, "Bookings"])} />
+                {show.finance && <Area yAxisId="b" type="monotone" dataKey="revenue" stroke="var(--success)" fill="url(#gb)" strokeWidth={2} />}
                 <Area yAxisId="a" type="monotone" dataKey="bookings" stroke="var(--ice)" fill="url(#ga)" strokeWidth={2.5} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </Panel>
-        <Panel title="Peak hours" info="Which start times are busiest over the last 30 days — useful for planning happy hours.">
+        <Panel title="Peak hours" info={<InfoText what="Which start times are busiest — useful for planning happy hours." when="Last 30 days" source="Active bookings, by start hour" />}>
           <div style={{ height: 240 }}>
             <ResponsiveContainer>
               <BarChart data={hours} margin={{ left: -22 }}>
@@ -134,72 +164,168 @@ export function AdminDashboard() {
                 <XAxis dataKey="h" stroke="var(--muted)" fontSize={11} tickLine={false} />
                 <YAxis stroke="var(--muted)" fontSize={11} tickLine={false} allowDecimals={false} />
                 <Tooltip {...tooltipStyle} cursor={{ fill: "var(--surface-2)" }} />
-                <Bar dataKey="n" name="Bookings" radius={[8, 8, 0, 0]}>{hours.map((x, i) => <Cell key={i} fill={CHART[i % 3]} />)}</Bar>
+                <Bar dataKey="n" name="Bookings" radius={[8, 8, 0, 0]}>{hours.map((x, i) => <Cell key={i} fill={SERIES[i % 3]} />)}</Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Panel>
       </div>
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" }}>
-        <Panel title="What people book">
+
+      <div className="grid" style={grid(300)}>
+        <Panel title="Bookings made by status" info={<InfoText what="New bookings grouped by where they are now (pending, approved, checked in, completed, rejected, cancelled)." when="Last 7 days, by the day the booking was made" source="Bookings" />}>
+          <TopList rows={(bk.by_status_7d || []).map((x) => ({ key: x.status, label: statusLabel(x.status), value: x.n }))} empty="No bookings made this week." />
+        </Panel>
+        <Panel title="Bookings made by type" info={<InfoText what="New bookings by type: game, event, combo pack or private screening space." when="Last 7 days, by the day the booking was made" source="Bookings" />}>
+          <TopList rows={(bk.by_kind_7d || []).map((x) => ({ key: x.kind, label: KIND_LABEL[x.kind] || x.kind, value: x.n }))} empty="No bookings made this week." />
+        </Panel>
+        <Panel title="What people play" info={<InfoText what="Share of active bookings by type." when="Last 30 days, by play date" source="Bookings" />}>
           {d.by_kind.length ? (
-            <div style={{ height: 200 }}>
+            <div style={{ height: 180 }}>
               <ResponsiveContainer>
                 <PieChart>
-                  <Pie data={d.by_kind.map((x) => ({ name: KIND_LABEL[x.kind], value: x.n }))} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={4}>
-                    {d.by_kind.map((_, i) => <Cell key={i} fill={CHART[i]} stroke="none" />)}
+                  <Pie data={d.by_kind.map((x) => ({ name: KIND_LABEL[x.kind], value: x.n }))} dataKey="value" innerRadius={45} outerRadius={75} paddingAngle={4}>
+                    {d.by_kind.map((_, i) => <Cell key={i} fill={SERIES[i]} stroke="none" />)}
                   </Pie>
                   <Tooltip {...tooltipStyle} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           ) : <p className="muted">No bookings yet.</p>}
-          <div className="row wrap" style={{ gap: 8 }}>{d.by_kind.map((x, i) => <span key={x.kind} className="pill"><span className="dot" style={{ color: CHART[i] }} /> {KIND_LABEL[x.kind]} · {x.n}</span>)}</div>
+          <div className="row wrap" style={{ gap: 8 }}>{d.by_kind.map((x, i) => <span key={x.kind} className="pill"><span className="dot" style={{ color: SERIES[i] }} /> {KIND_LABEL[x.kind]} · {x.n}</span>)}</div>
         </Panel>
-        <Panel title="Top games">
-          <div className="stack" style={{ gap: 10 }}>
-            {d.top_games.length ? d.top_games.map((g, i) => {
-              const max = d.top_games[0].n;
-              return (
-                <div key={g.game__title}>
-                  <div className="row between" style={{ fontSize: 13.5 }}><span>{clean(g.game__title)}</span><b>{g.n}</b></div>
-                  <div style={{ height: 6, borderRadius: 9, background: "var(--surface-3)", marginTop: 4 }}><motion.div initial={{ width: 0 }} animate={{ width: `${(g.n / max) * 100}%` }} style={{ height: "100%", borderRadius: 9, background: CHART[i % 3] }} /></div>
-                </div>
-              );
-            }) : <p className="muted">No game bookings yet.</p>}
-          </div>
-        </Panel>
-        <Panel title="Visitor devices" info="Devices of people browsing the website (tracked anonymously).">
-          <div className="stack" style={{ gap: 8 }}>
-            {d.devices.length ? d.devices.map((x, i) => <div key={x.device_type} className="row between"><span className="pill"><span className="dot" style={{ color: CHART[i] }} /> {x.device_type || "unknown"}</span><b>{x.n}</b></div>) : <p className="muted">No visitors yet.</p>}
-          </div>
+        <Panel title="Most-booked games" info={<InfoText what="Games with the most active bookings." when="All time" source="Bookings of type Game" />}>
+          <TopList rows={d.top_games.map((g) => ({ key: g.game__title, label: clean(g.game__title), value: g.n }))} empty="No game bookings yet." />
         </Panel>
       </div>
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))" }}>
-        {can("bookings") && (
-          <Panel title="Coming up next">
+
+      {show.finance && (
+        <Panel title={<><IndianRupee size={16} /> Revenue</>} action={<Link to="/admin/finance" className="btn sm ghost">Details</Link>}
+          info={<InfoText what="Money taken for paid bookings per play date (the amount staff entered, otherwise the booking total). “Unpaid” is approved or finished bookings up to today not marked paid." when="Today, last 7 and 30 days, this month" source="Paid bookings. Other income and expenses are on Revenue & expenses." />}>
+          <div className="kv-grid" style={{ marginBottom: 12 }}>
+            {[["Today", d.revenue.today], ["Last 7 days", d.revenue.d7], ["Last 30 days", d.revenue.d30], ["This month", d.revenue.month], ["Unpaid so far", d.revenue.unpaid_due]].map(([l, v]) => (
+              <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{inr(v)}</b></div>
+            ))}
+          </div>
+          <DailyArea data={d.revenue.daily} keys={[{ key: "revenue", label: "Revenue" }]} height={180} format={inr} />
+        </Panel>
+      )}
+
+      <div className="grid" style={grid(340)}>
+        {show.users && (
+          <Panel title={<><UserPlus size={16} /> New sign-ups</>} info={<InfoText what="Player accounts created per day (email or Google sign-up)." when="Today, last 7 and 30 days" source="Customer accounts" />}>
+            <div className="kv-grid" style={{ marginBottom: 12 }}>
+              {[["Today", d.signups.today], ["7 days", d.signups.d7], ["30 days", d.signups.d30], ["With Google (30d)", d.signups.google_30d]].map(([l, v]) => (
+                <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{num(v)}</b></div>
+              ))}
+            </div>
+            <DailyArea data={d.signups.daily} keys={[{ key: "n", label: "Sign-ups" }]} height={150} />
+          </Panel>
+        )}
+        {show.leads && (
+          <Panel title={<><MessageCircle size={16} /> WhatsApp bookings</>} action={<Link to="/admin/leads" className="btn sm ghost">Open</Link>}
+            info={<InfoText what="“Book on WhatsApp” requests from people without an account, and how many staff confirmed. Conversion = confirmed ÷ all requests." when="Last 7 and 30 days; chart: last 14 days" source="WhatsApp bookings" />}>
+            <div className="kv-grid" style={{ marginBottom: 10 }}>
+              {[["7 days", d.leads.d7], ["30 days", d.leads.d30], ["Waiting", d.leads.waiting], ["Confirmed (30d)", d.leads.confirmed_30d], ["Rejected (30d)", d.leads.rejected_30d]].map(([l, v]) => (
+                <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{num(v)}</b></div>
+              ))}
+            </div>
+            <div className="row between" style={{ fontSize: 13.5, marginBottom: 6 }}><span>Conversion (30 days)</span><b className="mono">{pct(d.leads.conversion_30d)}</b></div>
+            <Meter percent={d.leads.conversion_30d} tone="success" label="WhatsApp lead conversion" />
+            <DailyArea data={d.leads.daily} keys={[{ key: "n", label: "Requests" }]} height={120} />
+          </Panel>
+        )}
+        {show.loyalty && (
+          <Panel title={<><Coins size={16} /> Loyalty points</>} action={<Link to="/admin/loyalty" className="btn sm ghost">Open</Link>}
+            info={<InfoText what="Points given (bookings, bonuses, birthdays) and points used or reversed. Outstanding = all players' current balances." when="Last 7 and 30 days" source="Loyalty points history" />}>
+            <div className="kv-grid">
+              {[["Issued, 7 days", d.loyalty.d7.issued], ["Redeemed, 7 days", d.loyalty.d7.redeemed], ["Issued, 30 days", d.loyalty.d30.issued], ["Redeemed, 30 days", d.loyalty.d30.redeemed], ["Outstanding", d.loyalty.outstanding]].map(([l, v]) => (
+                <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{num(v)}</b></div>
+              ))}
+            </div>
+          </Panel>
+        )}
+        {show.feedback && (
+          <Panel title={<><Star size={16} /> Feedback rating</>} action={<Link to="/admin/feedback" className="btn sm ghost">Open</Link>}
+            info={<InfoText what="Average star rating from the feedback form, and how many of each rating. Feedback without stars isn't counted." when="Last 30 days (all-time average below)" source="Feedback & reviews" />}>
+            <div className="row" style={{ gap: 12, marginBottom: 12 }}>
+              <b className="stat-value mono" style={{ marginTop: 0 }}>{d.feedback.avg_30d ?? "—"}</b>
+              <div><span className="stars" aria-hidden="true">{[1, 2, 3, 4, 5].map((s) => <Star key={s} size={15} fill={s <= Math.round(d.feedback.avg_30d || 0) ? "currentColor" : "none"} />)}</span>
+                <div className="hint">{d.feedback.count_30d} ratings · all time {d.feedback.avg_all ?? "—"} ({d.feedback.count_all}) · {d.feedback.new} new</div></div>
+            </div>
+            <TopList rows={d.feedback.distribution.map((r) => ({ key: r.rating, label: `${r.rating} star${r.rating > 1 ? "s" : ""}`, value: r.n }))} />
+          </Panel>
+        )}
+        {show.notify && (
+          <Panel title={<><Send size={16} /> Mail & notifications</>} action={<Link to="/admin/notifications" className="btn sm ghost">Open</Link>}
+            info={<InfoText what="Emails delivered (codes, tickets, bulk mail) and in-app notifications sent to players, with how many were read." when="Today, last 7 days (bulk sends: 30 days); chart: emails per day, 14 days" source="Email log and Notifications & emails" />}>
+            <div className="kv-grid" style={{ marginBottom: 10 }}>
+              {[["Emails today", d.messages.emails_today], ["Emails, 7 days", d.messages.emails_7d], ["Failed / blocked, 7d", d.messages.emails_failed_7d], ["Notifications, 7d", d.messages.notifications_7d], ["Read", pct(d.messages.notifications_read_7d)], ["Bulk sends, 30d", d.messages.broadcasts_30d]].map(([l, v]) => (
+                <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{typeof v === "number" ? num(v) : v}</b></div>
+              ))}
+            </div>
+            <DailyArea data={d.messages.daily} keys={[{ key: "n", label: "Emails sent" }]} height={120} />
+          </Panel>
+        )}
+        {show.errors && (
+          <Panel title={<><Bug size={16} /> Errors, last 24 hours</>} action={can("vitals") ? <Link to="/admin/vitals#crashes" className="btn sm ghost">Crash reports</Link> : can("logs") ? <Link to="/admin/logs" className="btn sm ghost">Logs</Link> : null}
+            info={<InfoText what="Server crashes (HTTP 500) and crashes in visitors' browsers, plus error and warning entries in the activity log." when="Last 24 hours; “open” = not marked resolved yet" source="Vitals → Crash reports and Activity logs" />}>
+            <div className="kv-grid" style={{ marginBottom: 10 }}>
+              {(can("vitals") ? [["Server crashes", d.errors.server_24h], ["Browser crashes", d.errors.browser_24h], ["Open reports", d.errors.open]] : [])
+                .concat([["Log errors", d.errors.log_errors_24h], ["Log warnings", d.errors.log_warnings_24h]]).map(([l, v]) => (
+                  <div key={l} className="kv"><span className="hint">{l}</span><b className="mono" style={{ color: v ? "var(--danger)" : undefined }}>{num(v)}</b></div>
+                ))}
+            </div>
+            {d.errors.latest?.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                {d.errors.latest.map((e) => (
+                  <Link key={e.id} to="/admin/vitals#crashes" className="pd-line click"><span className={`pill ${e.source === "server" ? "danger" : "warn"}`}>{e.source}</span><b style={{ minWidth: 0 }}>{e.exc_type}</b><span className="muted">{e.message} · {timeAgo(e.last_seen_at)}</span></Link>
+                ))}
+              </div>
+            )}
+          </Panel>
+        )}
+      </div>
+
+      {show.visitors && d.views && (
+        <>
+          <h2 className="row" style={{ fontSize: 20, marginTop: 4 }}><Eye size={18} /> Website views</h2>
+          <ViewCounts v={d.views} />
+          {d.devices?.length > 0 && (
+            <Panel title="Visitor devices" info={<InfoText what="Devices of people browsing the website (phones, desktops, tablets)." when="All visitors on record (kept up to 1 year)" source="Website visitors (only after cookie consent)" />}>
+              <div className="row wrap" style={{ gap: 8 }}>{d.devices.map((x, i) => <span key={x.device_type || i} className="pill"><span className="dot" style={{ color: SERIES[i] }} /> {x.device_type || "unknown"} · {x.n}</span>)}</div>
+            </Panel>
+          )}
+        </>
+      )}
+
+      <div className="grid" style={grid(420)}>
+        {show.bookings && (
+          <Panel title="Coming up next" info={<InfoText what="The next pending and approved bookings." when="From now on (next 8)" source="Bookings" />}>
             {d.upcoming.length ? (
               <div className="stack" style={{ gap: 8 }}>
                 {d.upcoming.map((b) => (
-                  <a key={b.id} href={`/admin/bookings?focus=${b.code}`} className="row between" style={{ padding: "8px 10px", borderRadius: 12, background: "var(--surface-2)" }}>
-                    <div><b style={{ fontSize: 14 }}>{clean(b.item_title)}</b><div className="hint">{b.customer_name} · {fmtDateTime(b.start_at)} · {b.players}p</div></div>
+                  <Link key={b.id} to={`/admin/bookings?focus=${b.code}`} className="row between" style={{ padding: "8px 10px", borderRadius: 12, background: "var(--surface-2)", minHeight: 44 }}>
+                    <div style={{ minWidth: 0 }}><b style={{ fontSize: 14 }}>{clean(b.item_title)}</b><div className="hint">{b.customer_name} · {fmtDateTime(b.start_at)} · {b.players}p</div></div>
                     <StatusPill status={b.status} />
-                  </a>
+                  </Link>
                 ))}
               </div>
             ) : <p className="muted">Nothing scheduled.</p>}
           </Panel>
         )}
-        <Panel title="Recent activity" action={can("logs") && <a href="/admin/logs" className="btn sm ghost">View all</a>}>
-          <div className="stack" style={{ gap: 6 }}>
-            {d.recent_activity.map((a) => (
-              <div key={a.id} className="row" style={{ fontSize: 13.5, alignItems: "flex-start" }}>
-                <span className="dot" style={{ color: a.level === "warning" ? "var(--warn)" : a.level === "error" ? "var(--danger)" : "var(--mint)", marginTop: 7 }} />
-                <div style={{ flex: 1, minWidth: 0 }}><b>{a.action.replace(/_/g, " ")}</b> <span className="muted">{a.target}</span><div className="hint">{a.actor_label} · {timeAgo(a.created_at)}</div></div>
-              </div>
-            ))}
-          </div>
-        </Panel>
+        {show.logs && (
+          <Panel title="Recent activity" action={<Link to="/admin/logs" className="btn sm ghost">View all</Link>}
+            info={<InfoText what="The latest things staff, players, visitors and the system did: bookings, sign-ins, changes, failed requests." when="Latest 15 entries" source="Activity logs" />}>
+            <div className="stack" style={{ gap: 6 }}>
+              {d.recent_activity.map((a) => (
+                <div key={a.id} className="row" style={{ fontSize: 13.5, alignItems: "flex-start" }}>
+                  <span className="dot" style={{ color: a.level === "warning" ? "var(--warn)" : a.level === "error" ? "var(--danger)" : "var(--success)", marginTop: 7 }} />
+                  <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{a.action.replace(/_/g, " ")}</b> <span className="muted">{a.target}</span><div className="hint">{a.actor_label} · {timeAgo(a.created_at)}</div></div>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
       </div>
     </div>
   );

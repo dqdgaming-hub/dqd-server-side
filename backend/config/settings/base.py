@@ -141,6 +141,7 @@ REST_FRAMEWORK = {
         "otp": env("THROTTLE_OTP", "5/min"),
         "lead": env("THROTTLE_LEAD", "10/min"),
         "booking": env("THROTTLE_BOOKING", "20/min"),
+        "crash": env("THROTTLE_CRASH", "10/min"),  # browser crash reports
     },
     "EXCEPTION_HANDLER": "hub.views.common.exception_handler",
 }
@@ -229,6 +230,13 @@ FILE_ENCRYPTION_KEY = env("FILE_ENCRYPTION_KEY", "")
 # Backup files are encrypted with this passphrase. Keep it safe: without it a backup cannot be restored.
 BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", "")
 BACKUP_DIR = BASE_DIR / "backups"
+
+# ── Vitals, crash reports, version ─────────────────────
+APP_VERSION = env("APP_VERSION", "2.0.0")
+APP_COMMIT = env("GIT_COMMIT", "")
+ERROR_REPORTS_KEEP = env_int("ERROR_REPORTS_KEEP", 500)  # newest crash reports kept; older ones are pruned
+# Extra folders / mounts to show on the Vitals storage panel (comma separated), e.g. a host volume.
+VITALS_EXTRA_PATHS = env_list("VITALS_EXTRA_PATHS", "")
 
 # ── Celery (background jobs + schedules) ───────────────
 from celery.schedules import crontab  # noqa: E402

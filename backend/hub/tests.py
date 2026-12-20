@@ -1515,3 +1515,240 @@ class FestivalCheckTests(Base):
         self.assertEqual(r.status_code, 400)
         r = self.client.post("/api/admin/season-dates/verify", **self.login("player@dqd.test"))
         self.assertIn(r.status_code, (401, 403))
+
+
+class ViewCountTests(Base):
+    def setUp(self):
+        super().setUp()
+        from hub.models import Event
+
+        self.event = Event.objects.create(title="FIFA Night", date=timezone.localdate() + timedelta(days=3), start_time=time(18), end_time=time(21), price=200)
+
+    def visit(self, path, vid="v-1"):
+        return self.post("/api/track/visit", {"visitor_id": vid, "last_path": path} if vid else {"last_path": path})
+
+    def test_page_views_need_consent_and_are_normalised(self):
+        from hub.models import ViewStat
+        from hub.services.viewcounts import normalize_path
+
+        for p in ("/", "/games", "/games/", "/admin/bookings", "/dashboard", "/wp-login.php", f"/games/{self.game.uid}", "/booking/confirmed/DQD-ABC123"):
+            self.visit(p)
+        self.visit("/menu", vid="")  # no visitor id = tracking not accepted → not counted
+        pages = dict(ViewStat.objects.filter(scope="page").values_list("key", "views"))
+        self.assertEqual(pages, {"/": 1, "/games": 2, "(other)": 1, f"/games/{self.game.uid}": 1, "/booking/confirmed": 1})
+        self.assertIsNone(normalize_path("/admin"))
+        self.assertEqual(normalize_path("/Games?utm=x#top"), "/games")
+
+    def test_game_and_event_opens_are_counted_once_per_visitor(self):
+        from hub.models import ViewStat
+
+        def view(kind, item, vid):
+            return self.post("/api/track/view", {"kind": kind, "id": str(item.uid), "visitor_id": vid}).json()["counted"]
+
+        self.assertTrue(view("game", self.game, "v-1"))
+        self.assertFalse(view("game", self.game, "v-1"))  # re-opened within 30 minutes
+        self.assertTrue(view("game", self.game, "v-2"))
+        self.assertTrue(view("event", self.event, "v-1"))
+        self.assertFalse(view("game", self.game, ""))  # no consent
+        self.assertFalse(self.post("/api/track/view", {"kind": "combo", "id": str(self.game.uid), "visitor_id": "v-3"}).json()["counted"])
+        self.assertFalse(self.post("/api/track/view", {"kind": "game", "id": "not-a-uuid", "visitor_id": "v-3"}).json()["counted"])
+        self.assertEqual(ViewStat.objects.get(scope="game").views, 2)
+        self.assertEqual(ViewStat.objects.get(scope="event").views, 1)
+        self.assertFalse(ActivityLog.objects.filter(target__contains="track/view").exists())  # high volume: not logged
+
+    def test_admin_view_counts_summary_and_permissions(self):
+        self.visit("/")
+        self.visit(f"/events/{self.event.uid}")
+        self.post("/api/track/view", {"kind": "game", "id": str(self.game.uid), "visitor_id": "v-1"})
+        self.post("/api/track/view", {"kind": "event", "id": str(self.event.uid), "visitor_id": "v-1"})
+        r = self.client.get("/api/admin/view-counts", **self.login("boss@dqd.test"))
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()
+        self.assertEqual(d["totals"]["page"]["today"], 2)
+        self.assertEqual(d["totals"]["page"]["d7"], 2)
+        self.assertEqual(len(d["daily"]), 30)
+        self.assertEqual(d["daily"][-1], {"date": timezone.localdate().isoformat(), "pages": 2, "games": 1, "events": 1})
+        self.assertEqual(d["top_games"], [{"id": str(self.game.uid), "title": "PS5 Test", "views": 1}])
+        self.assertEqual(d["top_events"][0]["title"], "FIFA Night")
+        labels = [p["label"] for p in d["top_pages"]]
+        self.assertIn("FIFA Night", labels)  # detail page shown by its title
+        self.assertIn("Home", labels)
+
+        User.objects.create_user(email="desk@dqd.test", password=self.password, role="admin", permissions=["bookings"], is_verified=True)
+        self.assertEqual(self.client.get("/api/admin/view-counts", **self.login("desk@dqd.test")).status_code, 403)
+        User.objects.create_user(email="web@dqd.test", password=self.password, role="admin", permissions=["visitors"], is_verified=True)
+        self.assertEqual(self.client.get("/api/admin/view-counts", **self.login("web@dqd.test")).status_code, 200)
+
+
+class CrashReportTests(Base):
+    def boom(self, url="/api/stats?token=abc", **kw):
+        from unittest import mock
+
+        from django.test import Client
+
+        err = RuntimeError("lookup failed for pat@example.com password=hunter2 phone 9876543210")
+        with mock.patch("hub.services.visits.public_stats", side_effect=err):
+            return Client(raise_request_exception=False).get(url, **kw)
+
+    def test_scrub_removes_secrets(self):
+        from hub.services.crashes import scrub
+
+        text = ("password=hunter2 token: 'abc' Bearer abc.def eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.sflKxwRJSMeKKF2QT4fwpM "
+                "mail a.b@ex.co call +91 98765 43210 Key (email)=(a@b.co) already exists k=Zx9Qm2Lp7Rt4Vb8Nc1Yh6Gd3Fs5Ja0Ke")
+        out = scrub(text)
+        for secret in ("hunter2", "'abc'", "abc.def", "eyJhbGci", "a.b@ex.co", "98765", "a@b.co", "Zx9Qm2Lp7Rt4Vb8Nc1Yh6Gd3Fs5Ja0Ke"):
+            self.assertNotIn(secret, out)
+        self.assertIn("Key (email)=([redacted])", out)
+        self.assertEqual(scrub("x" * 400, 300)[-1], "…")
+
+    def test_server_exception_is_captured_and_grouped(self):
+        from hub.models import ErrorReport
+
+        r = self.boom()
+        self.assertEqual(r.status_code, 500)
+        rep = ErrorReport.objects.get()
+        self.assertEqual((rep.source, rep.path, rep.method, rep.status, rep.exc_type, rep.occurrences), ("server", "/api/stats", "GET", 500, "RuntimeError", 1))
+        for secret in ("pat@example.com", "hunter2", "9876543210", "token=abc"):
+            self.assertNotIn(secret, rep.message + rep.traceback + rep.path)
+        self.assertIn("RuntimeError", rep.traceback)
+        self.assertIsNone(rep.user)
+        self.boom(**self.login("player@dqd.test"))  # same crash again, now signed in
+        rep.refresh_from_db()
+        self.assertEqual(ErrorReport.objects.count(), 1)
+        self.assertEqual(rep.occurrences, 2)
+        self.assertEqual(rep.user, self.player)
+        self.assertEqual(self.client.get("/api/stats").status_code, 200)  # 4xx/2xx never create reports
+        self.client.get("/api/admin/vitals")
+        self.assertEqual(ErrorReport.objects.count(), 1)
+
+    def test_browser_crash_is_stored_scrubbed_and_rate_limited(self):
+        from hub.models import ErrorReport
+
+        payload = {"kind": "react", "name": "TypeError", "message": "Cannot read x of undefined (user a@b.co)", "path": "/games?ref=mail",
+                   "stack": "TypeError: x\n at Card (index-abc.js:1:200)", "component_stack": "\n at Card\n at Catalog", "source": "https://dqd.test/assets/index-abc.js?v=1", "line": 1}
+        self.assertEqual(self.post("/api/track/error", payload).status_code, 200)
+        rep = ErrorReport.objects.get()
+        self.assertEqual((rep.source, rep.exc_type, rep.path, rep.method), ("browser", "TypeError", "/games", "react"))
+        self.assertNotIn("a@b.co", rep.message)
+        self.assertIn("React components:", rep.traceback)
+        self.assertIn("index-abc.js:1", rep.traceback)
+        codes = [self.post("/api/track/error", {**payload, "message": f"crash {i}"}).status_code for i in range(12)]
+        self.assertIn(429, codes)  # THROTTLE_CRASH (10/min)
+
+    @override_settings(ERROR_REPORTS_KEEP=3)
+    def test_only_newest_reports_are_kept(self):
+        from hub.models import ErrorReport
+        from hub.services import crashes
+
+        class Req:
+            META = {}
+            user = None
+
+        for i in range(5):
+            crashes.capture_browser(Req(), {"message": f"crash number {i}", "path": "/"})
+        self.assertEqual(ErrorReport.objects.count(), 3)
+        self.assertEqual(set(ErrorReport.objects.values_list("message", flat=True)), {"crash number 2", "crash number 3", "crash number 4"})
+
+    def test_admin_list_filter_detail_and_resolve(self):
+        from hub.models import ErrorReport
+
+        self.boom()
+        self.post("/api/track/error", {"message": "Script error", "path": "/"})
+        sa = self.login("boss@dqd.test")
+        d = self.client.get("/api/admin/errors", **sa).json()
+        self.assertEqual((d["count"], d["counts"]["open"], d["counts"]["server_open"], d["counts"]["browser_open"]), (2, 2, 1, 1))
+        self.assertNotIn("traceback", d["results"][0])
+        self.assertEqual(self.client.get("/api/admin/errors?source=server", **sa).json()["count"], 1)
+        rid = ErrorReport.objects.get(source="server").pk
+        detail = self.client.get(f"/api/admin/errors/{rid}", **sa).json()
+        self.assertIn("RuntimeError", detail["traceback"])
+        r = self.client.post(f"/api/admin/errors/{rid}", {"resolved": True}, content_type="application/json", **sa)
+        self.assertTrue(r.json()["resolved"])
+        self.assertEqual(r.json()["resolved_by"], "Boss")
+        self.assertTrue(ActivityLog.objects.filter(action="crash_resolved").exists())
+        self.assertEqual(self.client.get("/api/admin/errors", **sa).json()["count"], 1)
+        self.assertEqual(self.client.get("/api/admin/errors?status=resolved", **sa).json()["count"], 1)
+        self.boom()  # the same crash after it was resolved opens a new report
+        self.assertEqual(ErrorReport.objects.filter(source="server").count(), 2)
+
+        User.objects.create_user(email="desk@dqd.test", password=self.password, role="admin", permissions=["bookings"], is_verified=True)
+        desk = self.login("desk@dqd.test")
+        self.assertEqual(self.client.get("/api/admin/errors", **desk).status_code, 403)
+        self.assertEqual(self.client.post(f"/api/admin/errors/{rid}", {"resolved": False}, content_type="application/json", **desk).status_code, 403)
+
+
+class VitalsDetailTests(Base):
+    def test_vitals_show_server_detail(self):
+        r = self.client.get("/api/admin/vitals", **self.login("boss@dqd.test"))
+        self.assertEqual(r.status_code, 200, r.content)
+        sysd = r.json()["system"]
+        self.assertGreaterEqual(sysd["cpu"]["count"], 1)
+        self.assertIn("ram", sysd["memory"])
+        self.assertIn("swap", sysd["memory"])
+        self.assertEqual([v["key"] for v in sysd["volumes"]["named"]][:4], ["app", "database", "uploads", "backups"])
+        self.assertIsNotNone(sysd["volumes"]["named"][0]["total"])
+        self.assertIsNotNone(sysd["database"]["size"])
+        self.assertIn("used_memory", sysd["redis"]) if sysd["redis"].get("ok") else self.assertIn("configured", sysd["redis"])
+        self.assertIn("workers", sysd["celery"])
+        self.assertGreaterEqual(sysd["uptime"]["app_seconds"], 0)
+        self.assertTrue(sysd["version"]["app"])
+        self.assertIn("crashes", r.json())
+
+    def test_works_without_psutil(self):
+        from unittest import mock
+
+        from hub.services import sysinfo
+
+        with mock.patch.object(sysinfo, "psutil", None):
+            snap = sysinfo.snapshot()
+        self.assertFalse(snap["psutil"])
+        self.assertGreaterEqual(snap["cpu"]["count"], 1)
+        self.assertEqual(snap["volumes"]["named"][0]["key"], "app")
+
+
+class DashboardInsightsTests(Base):
+    def setUp(self):
+        super().setUp()
+        from hub.models import LoyaltyTransaction
+
+        GuestLead.objects.create(kind="game", item_title="PS5 Test", phone="919000000002", status="confirmed")
+        GuestLead.objects.create(kind="game", item_title="PS5 Test", phone="919000000003")
+        LoyaltyTransaction.objects.create(user=self.player, points=50, reason="Played")
+        LoyaltyTransaction.objects.create(user=self.player, points=-20, reason="Redeemed")
+        Feedback.objects.create(rating=5, message="Great")
+        Feedback.objects.create(rating=3, message="Ok")
+        Booking.objects.create(kind="game", game=self.game, user=self.player, players=2, start_at=timezone.now() - timedelta(hours=3),
+                               end_at=timezone.now() - timedelta(hours=2), status="completed", total=300, payment_status="paid")
+        self.post("/api/track/visit", {"visitor_id": "v-1", "last_path": "/games"})
+
+    def test_super_admin_sees_every_section(self):
+        r = self.client.get("/api/admin/dashboard", **self.login("boss@dqd.test"))
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()
+        for key in ("bookings", "revenue", "signups", "traffic", "views", "leads", "loyalty", "feedback", "messages", "recent_activity", "errors", "upcoming"):
+            self.assertIn(key, d)
+        self.assertEqual(d["bookings"]["made_today"], 1)
+        self.assertEqual(float(d["revenue"]["today"]), 300.0)
+        self.assertEqual(len(d["revenue"]["daily"]), 30)
+        self.assertEqual((d["leads"]["d30"], d["leads"]["confirmed_30d"], d["leads"]["conversion_30d"]), (2, 1, 50.0))
+        self.assertEqual(d["loyalty"]["d30"], {"issued": 50, "redeemed": 20})
+        self.assertEqual((d["feedback"]["avg_30d"], d["feedback"]["count_30d"]), (4.0, 2))
+        self.assertEqual(d["traffic"]["online_now"], 1)
+        self.assertEqual(d["views"]["totals"]["page"]["today"], 1)
+        self.assertIn("month_revenue", d["kpis"])
+
+    def test_staff_only_get_sections_they_can_open(self):
+        User.objects.create_user(email="desk@dqd.test", password=self.password, role="admin", permissions=["dashboard"], is_verified=True)
+        d = self.client.get("/api/admin/dashboard", **self.login("desk@dqd.test")).json()
+        for key in ("revenue", "signups", "traffic", "views", "leads", "loyalty", "feedback", "messages", "recent_activity", "errors", "upcoming"):
+            self.assertNotIn(key, d)
+        self.assertNotIn("month_revenue", d["kpis"])
+        self.assertNotIn("revenue", d["trend"][0])
+        self.assertIn("bookings", d)
+        User.objects.create_user(email="web@dqd.test", password=self.password, role="admin", permissions=["dashboard", "visitors", "vitals"], is_verified=True)
+        d = self.client.get("/api/admin/dashboard", **self.login("web@dqd.test")).json()
+        self.assertIn("views", d)
+        self.assertIn("open", d["errors"])
+        self.assertNotIn("leads", d)
+        User.objects.create_user(email="nodash@dqd.test", password=self.password, role="admin", permissions=["visitors"], is_verified=True)
+        self.assertEqual(self.client.get("/api/admin/dashboard", **self.login("nodash@dqd.test")).status_code, 403)

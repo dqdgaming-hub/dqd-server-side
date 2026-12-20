@@ -19,7 +19,7 @@ for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.goo
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
                     (public.quote_view, "booking"), (public.feedback, "lead"),
-                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth")]:
+                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth"), (public.track_error, "crash")]:
     view.cls.throttle_scope = scope
 
 urlpatterns = [
@@ -36,6 +36,7 @@ urlpatterns = [
     path("quote", public.quote_view),
     path("track/visit", public.track_visit),
     path("track/error", public.track_error),
+    path("track/view", public.track_view),
     path("stats", public.stats),
     path("track/guest-booking", public.guest_lead),
     path("files/<uuid:pk>", public.serve_file),
@@ -75,6 +76,9 @@ urlpatterns = [
     # admin
     path("admin/dashboard", admin.dashboard),
     path("admin/vitals", admin.vitals),
+    path("admin/errors", admin.error_reports),
+    path("admin/errors/<int:pk>", admin.error_report_detail),
+    path("admin/view-counts", admin.view_counts),
     path("admin/categories", admin.categories),
     path("admin/permissions", admin.permission_catalog),
     path("admin/user-search", admin.user_search),

@@ -9,6 +9,7 @@ import { BOOKING_MAX_PLAYERS, HOURS } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
 import { clean, fmtDate, fmtMinutes, fmtTime, hourLabel, inr, KIND_LABEL } from "../../lib/format";
 import { eventLd, useSeo } from "../../lib/seo";
+import { trackItemView } from "../../lib/visitor";
 import NotFound from "./NotFound";
 
 const META = {
@@ -159,6 +160,7 @@ export function DetailPage({ kind }) {
   const { user } = useAuth();
   const { site } = useSite() || {};
   useEffect(() => { setItem(undefined); api.get(`/catalog/${kind}/${id}`).then((r) => setItem(r.data)).catch(() => setItem(null)); }, [kind, id]);
+  useEffect(() => { if (item?.id) trackItemView(kind, item.id); }, [kind, item?.id]); // admin view counts (after cookie consent only)
   const title = item ? clean(item.title || item.name) : META[kind].title;
   useSeo({
     title,

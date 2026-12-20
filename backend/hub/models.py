@@ -608,6 +608,58 @@ class ActivityLog(models.Model):
         ordering = ["-created_at"]
 
 
+class ViewStat(models.Model):
+    """Daily view counters (no personal data): website pages by path, and opens of each game or event.
+    Counted only for visitors who accepted tracking on the cookie banner (same gate as Visitor)."""
+
+    class Scope(models.TextChoices):
+        PAGE = "page", "Page"
+        GAME = "game", "Game"
+        EVENT = "event", "Event"
+
+    date = models.DateField(db_index=True)
+    scope = models.CharField(max_length=8, choices=Scope.choices)
+    key = models.CharField(max_length=120, help_text="Page path, or the game / event public id")
+    views = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "view_stats"
+        ordering = ["-date"]
+        constraints = [models.UniqueConstraint(fields=["date", "scope", "key"], name="view_stat_unique_day")]
+        indexes = [models.Index(fields=["scope", "date"], name="view_stats_scope_date_idx")]
+
+
+class ErrorReport(models.Model):
+    """A crash: an unhandled server exception (HTTP 500) or a crash in a visitor's browser.
+    Identical unresolved crashes are grouped (occurrences). Never stores request bodies, passwords or tokens."""
+
+    class Source(models.TextChoices):
+        SERVER = "server", "Server"
+        BROWSER = "browser", "Browser"
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(default=timezone.now, db_index=True)
+    source = models.CharField(max_length=8, choices=Source.choices, db_index=True)
+    fingerprint = models.CharField(max_length=40, db_index=True)
+    occurrences = models.PositiveIntegerField(default=1)
+    path = models.CharField(max_length=200, blank=True)
+    method = models.CharField(max_length=10, blank=True)
+    status = models.PositiveSmallIntegerField(null=True, blank=True)
+    exc_type = models.CharField(max_length=120, blank=True)
+    message = models.CharField(max_length=300, blank=True)
+    traceback = models.TextField(blank=True)
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    user_agent = models.CharField(max_length=300, blank=True)
+    release = models.CharField(max_length=40, blank=True)
+    resolved = models.BooleanField(default=False, db_index=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "error_reports"
+        ordering = ["-last_seen_at"]
+
+
 # ─────────────────────────── Finance ───────────────────────────
 class FinanceEntry(TimeStamped):
     uid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, help_text="Public id used in URLs and APIs")

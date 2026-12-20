@@ -26,6 +26,9 @@ celery==5.5.3
 kombu==5.5.4
 redis==5.2.1
 
+# Server vitals: CPU, memory, swap, disks and uptime for the admin Vitals page (works without it, with less detail)
+psutil==7.2.2
+
 # Production
 psycopg[binary]==3.3.4
 gunicorn==26.2.0

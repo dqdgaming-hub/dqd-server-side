@@ -37,6 +37,15 @@ export function trackVisit() {
   api.post("/track/visit", { ...visitorContext(), referrer: ref }, { silent: true }).catch(() => {});
 }
 
+/**
+ * Count one open of a game or event (detail page or card pop-up) for the admin view counts.
+ * Same consent gate as page views: nothing is sent until the visitor accepts on the cookie banner.
+ */
+export function trackItemView(kind, id) {
+  if (!trackingAllowed() || !id || (kind !== "game" && kind !== "event")) return;
+  api.post("/track/view", { kind, id, visitor_id: visitorId() }, { silent: true }).catch(() => {});
+}
+
 /** Decode the email inside a Google ID token (only used when the visitor taps "Use my Google email"). */
 export function emailFromGoogleCredential(credential) {
   try {
@@ -47,19 +56,32 @@ export function emailFromGoogleCredential(credential) {
   }
 }
 
-/** Report crashes and failed scripts to the activity log (at most 5 per page load, never personal data). */
+/**
+ * Crash reports (Vitals → Crash reports): the error message, its stack and the page path, at most 5 per page load.
+ * Never what the visitor typed, never the query string. The server also rate-limits and scrubs them.
+ */
 let errorsSent = 0;
+const seen = new Set();
+export function reportCrash(kind, error, extra = {}) {
+  const message = String(error?.message || error || "").slice(0, 300);
+  if (errorsSent >= 5 || !message || seen.has(kind + message)) return;
+  seen.add(kind + message);
+  errorsSent += 1;
+  api.post("/track/error", {
+    kind, message, name: String(error?.name || "").slice(0, 60), stack: String(error?.stack || "").slice(0, 4000),
+    path: window.location.pathname, ...extra,
+  }, { silent: true }).catch(() => {});
+}
+
 export function reportErrors() {
-  const send = (kind, message, source = "", line = "") => {
-    if (errorsSent >= 5 || !message) return;
-    errorsSent += 1;
-    api.post("/track/error", { kind, message: String(message).slice(0, 300), source: String(source).slice(0, 200), line: String(line), path: window.location.pathname }, { silent: true }).catch(() => {});
-  };
-  window.addEventListener("error", (e) => send("error", e.message, e.filename, e.lineno));
+  window.addEventListener("error", (e) => {
+    if (!e.message && !e.error) return; // a failed <img> or <script> load, not a crash
+    reportCrash("error", e.error || e.message, { source: String(e.filename || "").split("?")[0].slice(0, 200), line: String(e.lineno || ""), col: String(e.colno || "") });
+  });
   window.addEventListener("unhandledrejection", (e) => {
     const r = e.reason;
-    if (r?.isAxiosError) return; // failed API calls are already logged by the server
-    send("promise", r?.message || r);
+    if (r?.isAxiosError || r?.response || r?.fields) return; // failed API calls are already logged by the server
+    reportCrash("promise", r instanceof Error ? r : String(r?.message || r || "Unhandled rejection"));
   });
 }
 

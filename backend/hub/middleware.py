@@ -26,7 +26,7 @@ class RequestTimingMiddleware:
 #   • every successful change (POST/PUT/PATCH/DELETE) that has no specific log entry yet
 # Page views are logged by /api/track/visit. Nothing sensitive is stored: only field names, never values.
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-QUIET_PATHS = ("/api/track/visit", "/api/auth/refresh", "/api/health", "/api/files/", "/api/track/error")
+QUIET_PATHS = ("/api/track/visit", "/api/auth/refresh", "/api/health", "/api/files/", "/api/track/error", "/api/track/view")
 ERROR_ACTIONS = {400: ("validation_failed", "info"), 401: ("unauthorized", "warning"), 403: ("access_denied", "warning"),
                  404: ("not_found", "info"), 405: ("method_not_allowed", "info"), 429: ("rate_limited", "warning")}
 
