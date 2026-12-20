@@ -1,10 +1,12 @@
-{% extends "emails/base.html" %}{% block content %}
-<div style="text-align:center;font-size:46px;line-height:1;margin:0 0 10px;">{{ emoji }}</div>
-<p style="margin:0 0 6px;color:#29AAE4;font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;text-align:center;">{{ title }} · {{ title_ml }}</p>
-<h1 style="margin:0 0 16px;font-size:26px;color:#fff;text-align:center;line-height:1.25;">{{ headline }}</h1>
-<p style="margin:0 0 8px;color:#c4cad5;font-size:15.5px;line-height:1.7;">Hi {{ name }},</p>
-<p style="margin:0 0 20px;color:#e6ebf2;font-size:15.5px;line-height:1.75;">{{ body }}</p>
-<p style="margin:0 0 6px;text-align:center;"><a href="{{ link }}" style="display:inline-block;background:#29AAE4;color:#0B1E28;padding:14px 26px;border-radius:999px;font-weight:800;text-decoration:none;font-size:15px;">Book your slot</a></p>
-<p style="margin:10px 0 0;text-align:center;"><a href="{{ whatsapp }}" style="color:#25D366;font-weight:700;text-decoration:none;font-size:14px;">or book on WhatsApp</a></p>
-<p style="margin:22px 0 0;color:#8a94a6;font-size:12.5px;text-align:center;">You're getting this because you played at {{ venue }} recently. See you soon!</p>
-{% endblock %}
+{% include "emails/_festival_open.html" with preview=headline %}
+    <h1 style="margin:0;font-size:30px;line-height:1.25;color:{{ theme.accent }};font-weight:700;">{{ title }}{% if name %}, {{ name }}{% endif %}!</h1>
+    <p style="margin:8px 0 22px;font-size:19px;color:{{ theme.accent2 }};font-family:'Noto Sans Malayalam','Manjari',sans-serif;">{{ title_ml }}</p>
+  </td></tr>
+  <tr><td style="padding:0 6px;font-size:16.5px;line-height:1.75;color:{{ theme.ink }};">
+    <p style="margin:0 0 12px;font-size:19px;font-weight:700;">{{ headline }}</p>
+    <p style="margin:0 0 18px;">{{ body }}</p>
+    <p style="margin:0 0 6px;">Pick a time here: <a href="{{ link }}" style="color:{{ theme.accent }};font-weight:700;">{{ site }}</a> — or just reply to this mail.</p>
+    <p style="margin:22px 0 0;">Warm wishes,<br><strong style="color:{{ theme.accent }};">The {{ venue }} team</strong></p>
+  </td></tr>
+  <tr><td style="text-align:center;padding:0 6px;">
+{% include "emails/_festival_close.html" %}

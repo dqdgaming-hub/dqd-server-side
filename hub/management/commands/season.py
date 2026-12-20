@@ -74,7 +74,10 @@ class Command(BaseCommand):
             if len(args) != 2 or args[0] not in seasons.SEASONS:
                 raise CommandError(f"Usage: season date <key> <YYYY-MM-DD>. Keys: {keys}")
             self._date(args[1])
-            st.season_dates = {**(st.season_dates or {}), args[0]: args[1]}
+            problem = seasons.override_problem(args[0], args[1], st)
+            if problem:
+                raise CommandError(problem)
+            st.season_dates = {**seasons.valid_overrides(st), args[0]: args[1]}
             st.save(update_fields=["season_dates"])
             self.stdout.write(self.style.SUCCESS(f"{args[0]} set to {args[1]}"))
         elif action == "birthdays":

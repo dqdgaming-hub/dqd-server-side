@@ -31,3 +31,4 @@ psycopg[binary]==3.3.4
 gunicorn==26.2.0
 uvicorn[standard]==0.54.0
 uvicorn-worker==0.4.0
+resend==2.56.2

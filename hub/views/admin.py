@@ -12,7 +12,7 @@ from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection, transaction
 from django.db.models import Count, ProtectedError, Q, Sum
-from django.db.models.functions import ExtractHour, TruncDate, TruncMonth
+from django.db.models.functions import Coalesce, ExtractHour, TruncDate, TruncMonth
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -30,9 +30,48 @@ from hub.services import emails, notify
 from hub.services import loyalty as points
 from hub.services.backup import BackupError, build_backup, restore_backup, save_local_copy
 from hub.services.booking import create_booking, free_screens, get_item
+
+# Money actually taken for paid bookings: the amount staff entered, else the booking total.
+PAID_SUM = Sum(Coalesce("amount_paid", "total"))
+
+
+def _money(raw, field):
+    """Parse a rupee amount from a form (>= 0, two decimals)."""
+    try:
+        v = Decimal(str(raw).replace(",", "").strip()).quantize(Decimal("0.01"))
+    except Exception:
+        raise ValidationError({field: "Enter the amount in rupees, e.g. 450."})
+    if v < 0 or v > Decimal("9999999"):
+        raise ValidationError({field: "Enter an amount between 0 and 99,99,999."})
+    return v
+
+
+def _set_end_time(b, raw):
+    """Move a booking's end time (HH:MM, on the play date; earlier than the start means after midnight)."""
+    if b.kind == "event":
+        raise ValidationError({"end_time": "Event times come from the event itself."})
+    try:
+        hh, mm = (int(x) for x in str(raw).split(":")[:2])
+        start = timezone.localtime(b.start_at)
+        end = start.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    except (TypeError, ValueError):
+        raise ValidationError({"end_time": "Pick an end time, e.g. 9:30 PM."})
+    if end <= start:
+        end += timedelta(days=1)
+    if end - start > timedelta(hours=12):
+        raise ValidationError({"end_time": "A booking can't run longer than 12 hours. Check the end time."})
+    if b.screen_id:
+        from hub.services.booking import _overlapping
+
+        clash = _overlapping(b.start_at, end, exclude_id=b.id).filter(screen_id=b.screen_id).order_by("start_at").first()
+        if clash:
+            at = timezone.localtime(clash.start_at).strftime("%I:%M %p").lstrip("0")
+            raise ValidationError({"end_time": f"{b.screen.name} is booked from {at} ({clash.code}). "
+                                               "Pick an earlier end time or move this booking to another screen."})
+    b.end_at = end
 from hub.services.files import save_upload
 from hub.services.logs import log
-from hub.services.phone import normalize_phone
+from hub.services.phone import booking_whatsapp_text, loyalty_whatsapp_text, normalize_phone, whatsapp_to
 from hub.services.tickets import read_token
 from hub.views.common import normalized_data
 
@@ -200,12 +239,18 @@ class CatalogViewSet(viewsets.ModelViewSet):
 
 
 class GameViewSet(CatalogViewSet):
-    queryset = m.Game.objects.select_related("category", "image").prefetch_related("hour_rates")
+    queryset = m.Game.objects.select_related("category", "image").prefetch_related("hour_rates", "duration_prices")
     serializer_class = s.GameSerializer
     feature_key, label = "games", "game"
 
     def after_save(self, obj):
-        rates = normalized_data(self.request).get("hour_rates")
+        data = normalized_data(self.request)
+        prices = data.get("duration_prices")
+        if prices is not None:
+            self._save_duration_prices(obj, prices)
+            obj.hour_rates.all().delete()  # duration prices replace the old per-start-hour overrides
+            return
+        rates = data.get("hour_rates")
         if rates is None:
             return
         if not isinstance(rates, list):
@@ -222,6 +267,27 @@ class GameViewSet(CatalogViewSet):
             seen.add(hour)
             m.GameHourRate.objects.create(game=obj, hour=hour, rate=rate)
 
+    @staticmethod
+    def _save_duration_prices(obj, prices):
+        if not isinstance(prices, list):
+            raise ValidationError({"duration_prices": "Invalid duration prices."})
+        rows, seen = [], set()
+        for p in prices:
+            try:
+                minutes, price = int(p["minutes"]), Decimal(str(p["price"]))
+            except (KeyError, ValueError, TypeError, ArithmeticError):
+                raise ValidationError({"duration_prices": "Each duration needs a length and a price."})
+            if minutes % 30 or not 30 <= minutes <= settings.BOOKING_MAX_HOURS * 60:
+                raise ValidationError({"duration_prices": f"Lengths go in half hours, from 30 minutes to {settings.BOOKING_MAX_HOURS} hours."})
+            if minutes in seen:
+                raise ValidationError({"duration_prices": "Each length can only be listed once."})
+            if price < 0:
+                raise ValidationError({"duration_prices": "Prices can't be below zero."})
+            seen.add(minutes)
+            rows.append(m.GameDurationPrice(game=obj, minutes=minutes, price=price))
+        obj.duration_prices.all().delete()
+        m.GameDurationPrice.objects.bulk_create(rows)
+
 
 class ScreenViewSet(CatalogViewSet):
     """Screens & spaces. The default ones are linked to the live café floor: their name, seats and on/off switch show
@@ -231,6 +297,14 @@ class ScreenViewSet(CatalogViewSet):
     serializer_class = s.ScreenSerializer
     feature_key, label = "screens", "screen"
     search_fields = ("name",)
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        if obj.live_stations.exists():
+            # PS5 Station 1-3, the theatre and the pool table always exist on the floor; they're renamed, never removed.
+            raise ValidationError({"detail": f"{obj.name} is a fixed place on the live café floor, so it can't be deleted. "
+                                             "Rename it, or switch it to Maintenance to take it out of service."})
+        return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"])
     def toggle(self, request, *args, **kwargs):
@@ -373,7 +447,15 @@ class StaffViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "delete"]
 
     def get_queryset(self):
-        return m.User.objects.filter(role="admin").annotate(bookings_count=Count("bookings"))
+        # Super admins are listed too, so another super admin can demote them.
+        return m.User.objects.filter(role__in=["admin", "super_admin"]).annotate(bookings_count=Count("bookings"))
+
+    def _guard(self, u, what):
+        """Super admins can't act on their own account here, and must demote another super admin first."""
+        if u.pk == self.request.user.pk:
+            raise ValidationError({"detail": f"You can't {what} your own account here. Use My profile instead."})
+        if u.is_super_admin:
+            raise ValidationError({"detail": f"{u.full_name} is a super admin. Make them staff first, then {what} them."})
 
     @staticmethod
     def _perms(value):
@@ -409,6 +491,7 @@ class StaffViewSet(viewsets.ModelViewSet):
         from hub.services import passwords
 
         u = self.get_object()
+        self._guard(u, "reset the password of")
         pw, emailed = passwords.issue(u, request, request.user, reason="reset")
         u.failed_logins, u.total_failed_logins, u.locked_until, u.hard_locked = 0, 0, None, False
         u.save(update_fields=["failed_logins", "total_failed_logins", "locked_until", "hard_locked"])
@@ -417,6 +500,7 @@ class StaffViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         u = self.get_object()
+        self._guard(u, "update")
         d = request.data
         ser = s.AdminUserSerializer(u, data={k: v for k, v in d.items() if k not in ("permissions", "password", "role")}, partial=True)
         ser.is_valid(raise_exception=True)
@@ -435,12 +519,34 @@ class StaffViewSet(viewsets.ModelViewSet):
         return Response(s.AdminUserSerializer(u).data)
 
     def perform_destroy(self, instance):
+        self._guard(instance, "delete")
         log(self.request, "staff_deleted", "staff", instance, level="warning")
         instance.delete()
 
     @action(detail=True, methods=["post"])
+    def role(self, request, pk=None):
+        """Promote a staff member to super admin, or demote a super admin back to staff (keeps their section permissions)."""
+        u = self.get_object()
+        new = request.data.get("role")
+        if new not in ("admin", "super_admin"):
+            raise ValidationError({"role": "Choose staff or super admin."})
+        if u.pk == request.user.pk:
+            raise ValidationError({"detail": "You can't change your own role. Ask another super admin."})
+        if new == u.role:
+            return Response(s.AdminUserSerializer(u).data)
+        if new == "super_admin" and u.status != "active":
+            raise ValidationError({"detail": f"Activate {u.full_name} before making them a super admin."})
+        if new == "admin" and not m.User.objects.filter(role="super_admin", status="active").exclude(pk=u.pk).exists():
+            raise ValidationError({"detail": "There must always be at least one active super admin."})
+        u.role = new
+        u.save(update_fields=["role"])
+        log(request, "staff_promoted_super_admin" if new == "super_admin" else "staff_demoted_to_staff", "staff", u, level="warning")
+        return Response(s.AdminUserSerializer(u).data)
+
+    @action(detail=True, methods=["post"])
     def toggle(self, request, pk=None):
         u = self.get_object()
+        self._guard(u, "suspend or activate")
         u.status = "suspended" if u.status == "active" else "active"
         u.save(update_fields=["status"])
         log(request, f"staff_{u.status}", "staff", u, level="warning")
@@ -458,7 +564,12 @@ class StaffViewSet(viewsets.ModelViewSet):
 @api_view(["GET"])
 @permission_classes([IsStaff])
 def permission_catalog(request):
-    return Response([{"key": k, "label": label} for k, label in m.STAFF_PERMISSIONS])
+    """Every admin sidebar section, in sidebar order and with its sidebar name, for the staff permission picker."""
+    rows = [{"key": k, "label": label, "group": group, "hint": hint, "locked": False} for k, label, group, hint in m.STAFF_PERMISSIONS]
+    rows += [{"key": k, "label": label, "group": group, "hint": hint, "locked": True} for k, label, group, hint in m.SUPER_ADMIN_SECTIONS]
+    order = ["Overview", "Catalogue", "People", "Messages", "Business", "System"]
+    rows.sort(key=lambda r: order.index(r["group"]) if r["group"] in order else len(order))  # stable: keeps sidebar order
+    return Response(rows)
 
 
 @api_view(["GET"])
@@ -513,18 +624,66 @@ def bookings(request):
         if not guest["name"] or not guest["phone"]:
             raise ValidationError({"guest_name": "Add the guest's name and mobile number."})
     players = d.get("player_list") or [{"name": user.full_name if user else guest["name"]}]
-    b = create_booking(kind=d["kind"], item=item, day=d.get("date"), start=d.get("time"), hours=d.get("hours", 1),
-                       players=d["players"], player_list=players, user=user, guest=guest, source="admin",
-                       created_by=request.user, notes=d.get("notes", ""), staff=True,
-                       screen_id=request.data.get("screen_id") or None)
+    final = _final_total(request.data.get("final_total"))
+    with transaction.atomic():
+        b = create_booking(kind=d["kind"], item=item, day=d.get("date"), start=d.get("time"), hours=d.get("hours", 1),
+                           players=d["players"], player_list=players, user=user, guest=guest, source="admin",
+                           created_by=request.user, notes=d.get("notes", ""), staff=True,
+                           screen_id=request.data.get("screen_id") or None)
+        if final is not None and final != b.total:
+            if final > b.total:
+                raise ValidationError({"final_total": f"The final price can't be more than the calculated total ({b.total})."})
+            off = b.total - final
+            b.discount += off
+            b.total = final
+            b.price_breakdown = [*b.price_breakdown, {"label": "Staff discount", "rate": "0", "players": b.players, "amount": "0",
+                                                      "discount": str(off), "happy_hour": None, "staff": True}]
+            b.save(update_fields=["discount", "total", "price_breakdown"])
+            log(request, "booking_price_changed", "booking", b.code, staff_discount=str(off), total=str(final))
     points.attach_user(b)
+    if user and not user.phone and (request.data.get("whatsapp_phone") or "").strip():
+        _set_whatsapp_number(b, request.data["whatsapp_phone"])
     if request.data.get("auto_approve") in (True, "true"):
         b.status, b.approved_by, b.approved_at = m.Booking.Status.APPROVED, request.user, timezone.now()
         b.updated_by = request.user
         b.save(update_fields=["status", "approved_by", "approved_at", "updated_by"])
         notify.booking_approved(b)
     log(request, "booking_created_by_admin", "booking", b.code, customer=b.customer_name, total=str(b.total))
-    return Response(s.BookingSerializer(b).data, status=201)
+    b.refresh_from_db()
+    return Response({**s.BookingSerializer(b).data, **_whatsapp_payload(b)}, status=201)
+
+
+def _final_total(raw):
+    """Staff-entered final price for a new booking (None = keep the calculated total)."""
+    if raw in (None, ""):
+        return None
+    try:
+        v = Decimal(str(raw)).quantize(Decimal("0.01"))
+    except (ArithmeticError, ValueError, TypeError):
+        raise ValidationError({"final_total": "Enter the final price as a number, e.g. 450."})
+    if v < 0:
+        raise ValidationError({"final_total": "The final price can't be below zero."})
+    return v
+
+
+def _set_whatsapp_number(b, raw):
+    """Store a WhatsApp number for a booking whose customer has none on file.
+    Saved on the account when it's free; otherwise kept on the booking only."""
+    phone = normalize_phone(raw)
+    if not phone:
+        raise ValidationError({"whatsapp_phone": "That WhatsApp number doesn't look right."})
+    if b.user_id and not b.user.phone and not m.User.objects.filter(phone=phone).exclude(pk=b.user_id).exists():
+        b.user.phone = phone
+        b.user.save(update_fields=["phone"])
+    else:
+        b.guest_phone = phone
+        b.save(update_fields=["guest_phone"])
+    return phone
+
+
+def _whatsapp_payload(b):
+    phone = b.customer_phone
+    return {"whatsapp_url": whatsapp_to(phone, booking_whatsapp_text(b)) if phone else None, "whatsapp_phone": phone or None}
 
 
 @api_view(["GET", "PATCH", "DELETE"])
@@ -543,11 +702,19 @@ def booking_detail(request, code):
             if f in request.data:
                 setattr(b, f, str(request.data[f])[:1000])
                 changed.append(f)
+        if "end_time" in request.data:
+            _set_end_time(b, request.data["end_time"])
+            changed.append("end_at")
+        if "amount_paid" in request.data:
+            if b.payment_status != m.Booking.Payment.PAID:
+                raise ValidationError({"amount_paid": "Mark the booking as paid first."})
+            b.amount_paid = _money(request.data["amount_paid"], "amount_paid")
+            changed.append("amount_paid")
         if "screen" in request.data:
             sid = request.data["screen"]
             if sid:
                 free = free_screens(b.kind, b.item, b.players, b.start_at, b.end_at, exclude_id=b.id)
-                screen = next((x for x in free if str(x.id) == str(sid)), None)
+                screen = next((x for x in free if str(x.uid) == str(sid)), None)  # the page sends the public id
                 if not screen:
                     raise ValidationError({"screen": "That screen is busy at this time."})
                 b.screen = screen
@@ -558,7 +725,7 @@ def booking_detail(request, code):
         log(request, "booking_updated", "booking", b.code, fields=changed)
     data = s.BookingSerializer(b).data
     if b.kind != "event":
-        data["free_screens"] = [{"id": str(x.uid), "name": x.name, "capacity": x.capacity}
+        data["free_screens"] = [{"id": str(x.uid), "name": x.name, "capacity": x.capacity, "as_simulator": bool(getattr(x, "borrowed", 0))}
                                 for x in free_screens(b.kind, b.item, b.players, b.start_at, b.end_at, exclude_id=b.id)]
     return Response(data)
 
@@ -567,6 +734,15 @@ def booking_detail(request, code):
 @permission_classes([feature("bookings")])
 def booking_action(request, code, op):
     b = get_object_or_404(_bookings_qs(), code=code)
+    if op == "whatsapp":
+        # Build the confirmation message (+ ticket link) to send from the venue's WhatsApp.
+        if (request.data.get("whatsapp_phone") or "").strip():
+            _set_whatsapp_number(b, request.data["whatsapp_phone"])
+            b.refresh_from_db()
+        if not b.customer_phone:
+            raise ValidationError({"whatsapp_phone": "Add the customer's WhatsApp number first."})
+        log(request, "booking_whatsapp_sent", "booking", b.code, phone=b.customer_phone)
+        return Response(_whatsapp_payload(b))
     b.updated_by = request.user
     S = m.Booking.Status
     note = (request.data.get("note") or "").strip()
@@ -603,11 +779,14 @@ def booking_action(request, code, op):
         b.save()
         notify.award_points(b, request.user)
     elif op == "paid":
+        raw = request.data.get("amount")
+        b.amount_paid = _money(raw, "amount") if raw not in (None, "") else b.total
         b.payment_status = m.Booking.Payment.PAID
         b.payment_method = (request.data.get("method") or "cash")[:30]
         b.save()
     elif op == "unpaid":
         b.payment_status = m.Booking.Payment.UNPAID
+        b.amount_paid = None
         b.save()
     elif op == "resend":
         if b.status in (S.APPROVED, S.CHECKED_IN):
@@ -649,6 +828,25 @@ def scan(request):
 
 
 # ───────────────────────── loyalty ─────────────────────────
+def _player_whatsapp(user, raw):
+    """WhatsApp number for a points message: the player's mobile, or a number staff typed (saved when free)."""
+    if (raw or "").strip():
+        phone = normalize_phone(raw)
+        if not phone:
+            raise ValidationError({"whatsapp_phone": "That WhatsApp number doesn't look right."})
+        if not user.phone and not m.User.objects.filter(phone=phone).exclude(pk=user.pk).exists():
+            user.phone = phone
+            user.save(update_fields=["phone"])
+        return phone
+    return user.phone or ""
+
+
+def _loyalty_whatsapp_payload(user, points, reason, phone):
+    if not phone:
+        return {"whatsapp_url": None, "whatsapp_phone": None}
+    return {"whatsapp_url": whatsapp_to(phone, loyalty_whatsapp_text(user, points, reason)), "whatsapp_phone": phone}
+
+
 @api_view(["GET", "POST"])
 @permission_classes([feature("loyalty")])
 def loyalty(request):
@@ -670,12 +868,32 @@ def loyalty(request):
     if user.loyalty_points + points < 0:
         raise ValidationError({"points": f"{user.full_name} only has {user.loyalty_points} points."})
     reason = (request.data.get("reason") or "").strip() or ("Bonus points" if points > 0 else "Points redeemed")
+    want_whatsapp = bool(request.data.get("whatsapp"))
+    phone = _player_whatsapp(user, request.data.get("whatsapp_phone")) if want_whatsapp else ""
+    if want_whatsapp and not phone:
+        raise ValidationError({"whatsapp_phone": "Add the player's WhatsApp number, or turn off \"Send on WhatsApp\"."})
     with transaction.atomic():
         t = m.LoyaltyTransaction.objects.create(user=user, points=points, reason=reason[:200], created_by=request.user)
         user.loyalty_points += points
         user.save(update_fields=["loyalty_points"])
-    log(request, "loyalty_adjusted", "loyalty", user, points=points, reason=reason)
-    return Response(s.LoyaltySerializer(t).data, status=201)
+    log(request, "loyalty_adjusted", "loyalty", user, points=points, reason=reason, balance=user.loyalty_points)
+    out = {**s.LoyaltySerializer(t).data, "balance": user.loyalty_points}
+    if want_whatsapp:
+        out.update(_loyalty_whatsapp_payload(user, points, reason, phone))
+        log(request, "loyalty_whatsapp_sent", "loyalty", user, points=points, phone=phone)
+    return Response(out, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([feature("loyalty")])
+def loyalty_whatsapp(request, pk):
+    """WhatsApp link telling the player about one points entry (manual, birthday gift or booking reward)."""
+    t = get_object_or_404(m.LoyaltyTransaction.objects.select_related("user"), uid=pk)
+    phone = _player_whatsapp(t.user, request.data.get("whatsapp_phone"))
+    if not phone:
+        raise ValidationError({"whatsapp_phone": "Add the player's WhatsApp number first."})
+    log(request, "loyalty_whatsapp_sent", "loyalty", t.user, points=t.points, phone=phone, entry=str(t.uid))
+    return Response(_loyalty_whatsapp_payload(t.user, t.points, t.reason, phone))
 
 
 # ───────────────────────── leads, visitors, logs ─────────────────────────
@@ -702,7 +920,7 @@ def lead_contacted(request, pk):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users") | feature("leads")])
+@permission_classes([feature("visitors") | feature("leads")])
 def visitors(request):
     """Website visitors (newest first) with search, plus totals, a 14-day chart and the public counters."""
     from django.db.models import Prefetch
@@ -735,12 +953,30 @@ def visitors(request):
 @api_view(["GET"])
 @permission_classes([feature("logs")])
 def logs(request):
+    """Everything that happened: signed-in players and staff, visitors without an account, and the system."""
     qs = m.ActivityLog.objects.all()
     p = request.query_params
     if p.get("category"):
         qs = qs.filter(category=p["category"])
     if p.get("level"):
         qs = qs.filter(level=p["level"])
+    who = p.get("who")
+    if who == "staff":
+        qs = qs.filter(actor__role__in=["admin", "super_admin"])
+    elif who == "players":
+        qs = qs.filter(actor__role="user")
+    elif who == "visitors":
+        qs = qs.filter(actor=None).exclude(actor_label="System")
+    elif who == "system":
+        qs = qs.filter(actor=None, actor_label="System")
+    if p.get("actor"):
+        qs = qs.filter(actor_id=p["actor"])
+    if p.get("visitor"):
+        qs = qs.filter(meta__visitor_id=p["visitor"])
+    if p.get("from"):
+        qs = qs.filter(created_at__date__gte=parse_date(p["from"], "from"))
+    if p.get("to"):
+        qs = qs.filter(created_at__date__lte=parse_date(p["to"], "to"))
     if p.get("q"):
         q = p["q"]
         qs = qs.filter(Q(action__icontains=q) | Q(target__icontains=q) | Q(actor_label__icontains=q) | Q(ip__icontains=q))
@@ -767,6 +1003,16 @@ class FinanceViewSet(viewsets.ModelViewSet):
             qs = qs.filter(kind=p["kind"])
         return qs
 
+    @action(detail=False, methods=["get"])
+    def categories(self, request):
+        """Every category used so far, per kind, most used first (for the type-or-pick category field)."""
+        rows = (m.FinanceEntry.objects.exclude(category="").values("kind", "category")
+                .annotate(n=Count("id")).order_by("kind", "-n", "category"))
+        out = {"income": [], "expense": []}
+        for r in rows:
+            out.setdefault(r["kind"], []).append(r["category"])
+        return Response(out)
+
     def perform_create(self, serializer):
         e = serializer.save(created_by=self.request.user, updated_by=self.request.user)
         log(self.request, "finance_entry_added", "finance", e.title, kind=e.kind, amount=str(e.amount))
@@ -789,7 +1035,7 @@ def finance_summary(request):
     end = parse_date(request.query_params.get("to"), "to") or today
     paid = m.Booking.objects.filter(payment_status="paid", start_at__date__gte=start, start_at__date__lte=end)
     entries = m.FinanceEntry.objects.filter(date__gte=start, date__lte=end)
-    booking_rev = paid.aggregate(t=Sum("total"))["t"] or Decimal(0)
+    booking_rev = paid.aggregate(t=PAID_SUM)["t"] or Decimal(0)
     other_income = entries.filter(kind="income").aggregate(t=Sum("amount"))["t"] or Decimal(0)
     expenses = entries.filter(kind="expense").aggregate(t=Sum("amount"))["t"] or Decimal(0)
     unpaid = m.Booking.objects.filter(payment_status="unpaid", status__in=["approved", "checked_in", "completed"],
@@ -797,7 +1043,7 @@ def finance_summary(request):
     # monthly series for the last 12 months
     since = (today.replace(day=1) - timedelta(days=330)).replace(day=1)
     series = {}
-    for row in m.Booking.objects.filter(payment_status="paid", start_at__date__gte=since).annotate(mo=TruncMonth("start_at")).values("mo").annotate(t=Sum("total")):
+    for row in m.Booking.objects.filter(payment_status="paid", start_at__date__gte=since).annotate(mo=TruncMonth("start_at")).values("mo").annotate(t=PAID_SUM):
         series.setdefault(row["mo"].strftime("%Y-%m"), {"bookings": 0, "income": 0, "expense": 0})["bookings"] = float(row["t"])
     for row in m.FinanceEntry.objects.filter(date__gte=since).annotate(mo=TruncMonth("date")).values("mo", "kind").annotate(t=Sum("amount")):
         series.setdefault(row["mo"].strftime("%Y-%m"), {"bookings": 0, "income": 0, "expense": 0})[row["kind"]] = float(row["t"])
@@ -838,7 +1084,7 @@ def dashboard(request):
             "today_bookings": today_qs.count(),
             "pending": B.filter(status="pending").count(),
             "checked_in_today": B.filter(checked_in_at__date=today).count(),
-            "month_revenue": B.filter(payment_status="paid", start_at__date__gte=month_start).aggregate(t=Sum("total"))["t"] or 0,
+            "month_revenue": B.filter(payment_status="paid", start_at__date__gte=month_start).aggregate(t=PAID_SUM)["t"] or 0,
             "month_bookings": B.filter(start_at__date__gte=month_start, status__in=active).count(),
             "customers": m.User.objects.filter(role="user").count(),
             "new_customers_7d": m.User.objects.filter(role="user", created_at__gte=now - timedelta(days=7)).count(),
@@ -1038,10 +1284,14 @@ def site_settings(request):
                 raise ValidationError({"manual_season": "Unknown season."})
             st.manual_season = d["manual_season"] or ""
         if "season_dates" in d:
-            clean = {}
+            clean, before = {}, st.season_dates or {}
             for k, v in (d["season_dates"] or {}).items():
-                if k in seasons.SEASONS and v:
-                    parse_date(v, "season_dates")
+                if not v:
+                    continue  # cleared
+                problem = seasons.override_problem(k, v, st)
+                if problem and before.get(k) != v:  # the date the admin just entered: say what's wrong
+                    raise ValidationError({"season_dates": problem})
+                if not problem:  # stray old values (fixed festivals, months off) are quietly dropped
                     clean[k] = v
             st.season_dates = clean
         if "disabled_seasons" in d:
@@ -1080,10 +1330,11 @@ def site_settings(request):
         "show_stats": st.show_stats, "stats_base_visitors": st.stats_base_visitors, "stats_base_bookings": st.stats_base_bookings,
         "stats_base_customers": st.stats_base_customers,
         "closed_today": st.closed_on == timezone.localdate(), "closed_note": st.closed_note,
-        "season_mode": st.season_mode, "manual_season": st.manual_season, "season_dates": st.season_dates,
+        "season_mode": st.season_mode, "manual_season": st.manual_season, "season_dates": seasons.valid_overrides(st),
         "disabled_seasons": st.disabled_seasons, "annual_function_date": st.annual_function_date,
         "birthday_wishes": st.birthday_wishes, "current_season": seasons.current(st), "calendar": seasons.calendar(st),
-        "seasons": [{"key": k, **v} for k, v in seasons.SEASONS.items()], "lead_days": seasons.LEAD_DAYS,
+        "festival_check": st.festival_check, "festival_api_configured": bool(settings.CALENDARIFIC_API_KEY),
+        "seasons": [{"key": k, **v, "fixed": k in seasons.FIXED} for k, v in seasons.SEASONS.items()], "lead_days": seasons.LEAD_DAYS,
         "staff_birthdays": [
             {"name": u.full_name, "role": u.role, "dob": u.dob}
             for u in m.User.objects.filter(role__in=["admin", "super_admin"], status="active").exclude(dob=None).order_by("dob__month", "dob__day")
@@ -1190,7 +1441,7 @@ def _birthday_row(u, today, st):
 
 
 @api_view(["GET", "PATCH"])
-@permission_classes([feature("users")])
+@permission_classes([feature("birthdays")])
 def birthdays(request):
     """Birthday tracker: today, the next 60 days, the last week, plus the player birthday-treat settings."""
     st = m.SiteSetting.get()
@@ -1312,7 +1563,7 @@ def person_profile(u):
         "online": any(x.ended_at is None and x.last_seen_at >= timezone.now() - timedelta(minutes=sessions.ONLINE_MINUTES) for x in sess),
         "stats": {
             "bookings": bookings.count(), "by_status": by_status,
-            "spent": paid.aggregate(t=Sum("total"))["t"] or 0, "discounts": paid.aggregate(t=Sum("discount"))["t"] or 0,
+            "spent": paid.aggregate(t=PAID_SUM)["t"] or 0, "discounts": paid.aggregate(t=Sum("discount"))["t"] or 0,
             "points": u.loyalty_points, "last_visit": last_visit,
             "first_booking": bookings.order_by("created_at").values_list("created_at", flat=True).first(),
             "last_seen": sess[0].last_seen_at if sess else u.last_login,
@@ -1331,7 +1582,7 @@ def person_profile(u):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users")])
+@permission_classes([feature("users") | feature("visitors")])
 def online_now(request):
     """Who is signed in right now (active in the last few minutes), with device, IP and sign-in time."""
     from hub.services import sessions
@@ -1356,12 +1607,13 @@ def online_now(request):
 
 
 @api_view(["GET"])
-@permission_classes([feature("users")])
+@permission_classes([feature("users") | feature("visitors") | feature("birthdays")])
 def person_detail(request, pk):
     """Profile for anyone (opened from the online list). Staff profiles are super-admin only."""
     u = get_object_or_404(m.User, pk=pk)
     if u.role != "user" and not request.user.is_super_admin and u.pk != request.user.pk:
         raise ValidationError({"detail": "Only the super admin can view staff profiles."})
+    log(request, "person_viewed", "users", u, role=u.role)
     return Response(person_profile(u))
 
 
@@ -1538,6 +1790,18 @@ def broadcast_attachment(request, pk):
 
 
 @api_view(["POST"])
+@permission_classes([feature("notify")])
+def broadcast_retry(request, pk):
+    """Send a failed broadcast's emails again — only to recipients who didn't get one yet."""
+    from hub.services import broadcasts
+
+    b = get_object_or_404(m.Broadcast, uid=pk)
+    broadcasts.retry(b)
+    log(request, "broadcast emails retried", "system", b.subject)
+    return Response(broadcasts.row(b))
+
+
+@api_view(["POST"])
 @permission_classes([IsSuperAdmin])
 def season_greetings_now(request):
     """Super admin: send (or preview with dry_run) the festival greetings for a season right now."""
@@ -1551,6 +1815,28 @@ def season_greetings_now(request):
     log(request, "season_greetings_preview" if dry else "season_greetings_sent", "settings", key, **out)
     return Response({"season": key, "dry_run": dry, **out})
 
+
+@api_view(["GET"])
+@permission_classes([IsSuperAdmin])
+def season_greetings_counts(request):
+    """Super admin: who would get each festival's greetings right now (read only, shown in the Season mode table)."""
+    from hub.services import festival_mail, seasons
+
+    return Response({k: festival_mail.send_season_greetings(k, dry_run=True) for k in seasons.SEASONS})
+
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperAdmin])
+def season_dates_verify(request):
+    """Super admin: compare the festival dates with Calendarific right now (also runs on 1 Jan and 1 Jun)."""
+    from hub.services import festival_check
+
+    if not festival_check.configured():
+        raise ValidationError({"detail": "Add CALENDARIFIC_API_KEY to the server's .env to turn on the date check."})
+    out = festival_check.run()
+    log(request, "festival dates check run", "settings", "calendarific", error=bool(out.get("error")))
+    return Response(out)
 
 
 @api_view(["GET"])

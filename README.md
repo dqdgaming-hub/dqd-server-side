@@ -27,7 +27,7 @@ updates, backups and every server command.
   reserved or under maintenance, updated in real time over WebSockets. Busy places show people, the PS5 TVs show the
   booked game's cover, and you see player counts and timings. No customer names are ever shown.
 - **Menu**, **Reviews** (Google reviews + write your own), **Feedback**, **Arcade** (six free canvas games:
-  Six Machine cricket, Penalty King, Kochi Night Drift, Pulse Breaker, Orbit Hop, Sky Stack), info pages.
+  Vallam Kali, Munnar Glide, Coconut Climb, Rooftop Rush, Net Haul, Firework Frenzy, Kochi Night Drift, Six Machine cricket), info pages.
 - **Install as an app** — Chrome/Edge/Android "Install app" and iPhone "Add to Home Screen" open with a logo
   splash screen (icons in every size, iOS launch images, offline-capable service worker).
 

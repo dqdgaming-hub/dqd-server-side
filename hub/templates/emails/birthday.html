@@ -1,16 +1,22 @@
-{% extends "emails/base.html" %}{% block content %}
-{% if has_photo %}
-<div style="text-align:center;margin:0 0 18px;">
-  <img src="cid:bdayphoto" alt="{{ name }}" width="132" height="132" style="width:132px;height:132px;border-radius:50%;object-fit:cover;border:4px solid #29AAE4;display:inline-block;">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Happy Birthday{% if name %}, {{ name }}{% endif %}</title></head>
+<body style="margin:0;padding:0;">
+{# A short personal letter on purpose, so Gmail files it under Primary, not Promotions: #}
+{# no logo, banner, coloured blocks, buttons, links, hidden preview text or footer. One image at most: their own photo. #}
+<div style="max-width:560px;margin:0 auto;padding:24px 18px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.65;color:{{ theme.ink }};">
+  <div style="text-align:center;margin:0 0 20px;">
+    {% if has_photo %}<img src="cid:bdayphoto" alt="{{ name|default:'You' }}" width="110" height="110" style="display:inline-block;width:110px;height:110px;border-radius:50%;object-fit:cover;border:3px solid {{ theme.accent }};">
+    {% elif initial %}<div style="display:inline-block;width:96px;height:96px;border-radius:50%;background:{{ theme.accent }};color:#ffffff;font:bold 44px/96px Georgia,'Times New Roman',serif;text-align:center;">{{ initial }}</div>
+    {% else %}<div style="font-size:52px;line-height:1.2;">&#127874;</div>{% endif %}
+    <h1 style="margin:14px 0 4px;font:bold 30px/1.25 Georgia,'Times New Roman',serif;color:{{ theme.accent }};">Happy Birthday{% if name %}, {{ name }}{% endif %}!</h1>
+    <p style="margin:0;font:italic 17px/1.5 Georgia,'Times New Roman',serif;color:{{ theme.soft }};">{{ tagline|default:headline }}</p>
+  </div>
+
+  <p style="margin:0 0 14px;">{% if name %}Dear {{ name }},{% else %}Hello,{% endif %}</p>
+  {% for p in paragraphs %}<p style="margin:0 0 14px;">{{ p }}</p>{% endfor %}
+  <p style="margin:0 0 22px;font-style:italic;color:{{ theme.accent }};">{{ closer }} &#127874;</p>
+
+  <p style="margin:0;">With love,<br><strong>{{ sign_off }}</strong></p>
 </div>
-{% endif %}
-<div style="text-align:center;font-size:46px;line-height:1;margin:0 0 10px;">&#127874;</div>
-<h1 style="margin:0 0 18px;font-size:26px;color:#fff;text-align:center;line-height:1.25;">{{ headline }}</h1>
-{% for p in paragraphs %}
-<p style="margin:0 0 14px;color:#c4cad5;font-size:15.5px;line-height:1.7;">{{ p }}</p>
-{% endfor %}
-<div style="margin:22px 0 4px;padding:16px 18px;border-radius:16px;background:#1b1e26;border:1px solid #262a35;color:#34d399;font-size:15px;font-weight:600;text-align:center;">
-  {{ closer }}
-</div>
-<p style="margin:20px 0 0;color:#c4cad5;font-size:14px;">With love,<br><strong style="color:#fff;">Everyone at {{ venue }}</strong></p>
-{% endblock %}
+</body></html>

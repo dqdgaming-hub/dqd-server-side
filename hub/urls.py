@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from hub.views import admin, auth, health, member, public
+from hub.views import admin, auth, health, mailbox, member, public
 
 router = DefaultRouter(trailing_slash=False)
 router.register("games", admin.GameViewSet, basename="admin-games")
@@ -18,7 +18,8 @@ router.register("finance", admin.FinanceViewSet, basename="admin-finance")
 for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.google_login, "auth"), (auth.signup_start, "otp"),
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
-                    (public.quote_view, "booking"), (public.feedback, "lead")]:
+                    (public.quote_view, "booking"), (public.feedback, "lead"),
+                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth")]:
     view.cls.throttle_scope = scope
 
 urlpatterns = [
@@ -34,6 +35,7 @@ urlpatterns = [
     path("slots", public.slots),
     path("quote", public.quote_view),
     path("track/visit", public.track_visit),
+    path("track/error", public.track_error),
     path("stats", public.stats),
     path("track/guest-booking", public.guest_lead),
     path("files/<uuid:pk>", public.serve_file),
@@ -41,6 +43,8 @@ urlpatterns = [
     path("feedback", public.feedback),
     path("menu", public.menu),
     path("reviews", public.reviews),
+    path("reviews/qr", public.reviews_qr),
+    path("reviews/qr.pdf", public.reviews_qr_pdf_download),
     path("live", public.live),
     # auth
     path("auth/login", auth.login),
@@ -56,6 +60,8 @@ urlpatterns = [
     path("auth/me", auth.me),
     path("auth/me/avatar", auth.avatar),
     path("auth/me/password", auth.change_password),
+    path("auth/me/email", auth.email_change_start),
+    path("auth/me/email/verify", auth.email_change_verify),
     # member
     path("me/bookings", member.my_bookings),
     path("me/bookings/<str:code>/cancel", member.cancel_booking),
@@ -63,6 +69,7 @@ urlpatterns = [
     path("me/notifications", member.my_notifications),
     path("me/notifications/read", member.read_notifications),
     path("me/notifications/<uuid:pk>/attachment", member.notification_attachment),
+    path("tickets/share/<str:token>", member.ticket_share),
     path("tickets/<str:code>.pdf", member.ticket),
     path("tickets/<str:code>/qr", member.ticket_qr),
     # admin
@@ -76,6 +83,7 @@ urlpatterns = [
     path("admin/bookings/<str:code>/<str:op>", admin.booking_action),
     path("admin/scan", admin.scan),
     path("admin/loyalty", admin.loyalty),
+    path("admin/loyalty/<uuid:pk>/whatsapp", admin.loyalty_whatsapp),
     path("admin/leads", admin.leads),
     path("admin/leads/<uuid:pk>/contacted", admin.lead_contacted),
     path("admin/leads/<uuid:pk>/confirm", admin.lead_confirm),
@@ -87,7 +95,10 @@ urlpatterns = [
     path("admin/broadcasts", admin.broadcasts_view),
     path("admin/broadcasts/preview", admin.broadcast_preview),
     path("admin/broadcasts/<uuid:pk>/attachment", admin.broadcast_attachment),
+    path("admin/broadcasts/<uuid:pk>/retry", admin.broadcast_retry),
     path("admin/season-greetings", admin.season_greetings_now),
+    path("admin/season-greetings/counts", admin.season_greetings_counts),
+    path("admin/season-dates/verify", admin.season_dates_verify),
     path("admin/logs", admin.logs),
     path("admin/finance-summary", admin.finance_summary),
     path("admin/backups", admin.backups),
@@ -103,5 +114,16 @@ urlpatterns = [
     path("admin/firewall/<uuid:pk>", admin.firewall_rule),
     path("admin/people/<uuid:pk>/profile", admin.person_detail),
     path("admin/live/<str:code>/<str:action>", admin.live_action),
+    # admin → mail (Resend Inboxes)
+    path("admin/mail/inboxes", mailbox.inboxes),
+    path("admin/mail/inboxes/<str:inbox_id>", mailbox.inbox_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/labels", mailbox.labels),
+    path("admin/mail/inboxes/<str:inbox_id>/labels/<str:label_id>", mailbox.label_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/threads", mailbox.threads),
+    path("admin/mail/inboxes/<str:inbox_id>/send", mailbox.compose),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>", mailbox.thread_detail),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>/emails/<str:email_id>/reply", mailbox.reply),
+    path("admin/mail/inboxes/<str:inbox_id>/threads/<str:thread_id>/emails/<str:email_id>/forward", mailbox.forward),
+    path("webhooks/resend", mailbox.resend_webhook),
     path("admin/", include(router.urls)),
 ]

@@ -43,7 +43,7 @@ def attach_user(b):
 
 def points_for(b):
     if b.kind == Booking.Kind.GAME and b.game:
-        return b.game.loyalty_points * b.hours
+        return round(b.game.loyalty_points * b.hours)
     if b.kind == Booking.Kind.COMBO and b.combo:
         return b.combo.loyalty_points
     return 0
@@ -67,6 +67,9 @@ def award(b, actor=None):
     _move(user, pts, f"Booked {b.item_title} ({b.code})", b, actor)
     b.points_awarded = pts
     b.save(update_fields=["points_awarded"])
+    from hub.services.logs import log
+
+    log(None, "loyalty_earned", "loyalty", user, actor=actor or user, points=pts, booking=b.code, balance=user.loyalty_points)
     return pts
 
 
@@ -115,6 +118,9 @@ def redeem(b, user, actor=None):
                                                     "amount": "0", "discount": str(off), "happy_hour": None}]
     b.save(update_fields=["discount", "total", "points_redeemed", "price_breakdown"])
     _move(user, -pts, f"Claimed on booking {b.code}", b, actor)
+    from hub.services.logs import log
+
+    log(None, "loyalty_claimed", "loyalty", user, actor=actor or user, points=pts, booking=b.code, discount=str(off))
     return pts
 
 

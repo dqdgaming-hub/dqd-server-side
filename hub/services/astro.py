@@ -221,4 +221,60 @@ def eid_al_adha(year):
     return start + timedelta(days=9) if start else None
 
 
-COMPUTED = {"diwali": diwali, "onam": onam, "ramadan": ramadan, "eid_ul_fitr": eid_ul_fitr, "eid_al_adha": eid_al_adha}
+def sun_sidereal_at(d, hour, minute=0):
+    jd = jd_from_dt(datetime(d.year, d.month, d.day, hour, minute, tzinfo=IST))
+    return sidereal(sun_longitude(jd), jd)
+
+
+def elongation_at(d, hour, minute=0):
+    """Moon − Sun angle (degrees) at a local IST time; tithi n runs from 12·(n−1)° to 12·n°."""
+    return _elongation(jd_from_dt(datetime(d.year, d.month, d.day, hour, minute, tzinfo=IST)))
+
+
+def sankranti_day(year, deg, start, end, cutoff=(13, 0)):
+    """First day in [start, end] (month, day pairs) whose Sun at `cutoff` IST is in the sidereal sign starting at `deg`.
+
+    This is the Kerala rule for the first day of a Malayalam month: the month starts on the day of the
+    Sun's sankranti if it happens before the cutoff, otherwise the next day.
+    """
+    d, last = date(year, *start), date(year, *end)
+    while d <= last:
+        if ((sun_sidereal_at(d, *cutoff) - deg) % 360) < 30:
+            return d
+        d += timedelta(days=1)
+    return None
+
+
+def vishu(year):
+    """Vishu — 1 Medam: Sun enters sidereal Aries (0°), counted from that day when before ~1 PM IST."""
+    return sankranti_day(year, 0, (4, 10), (4, 18), (13, 0))
+
+
+def _amanta_new_moon(year, sign_start, months):
+    """The new moon in `months` (first, last month of the year) with the sidereal Sun in [sign_start, sign_start+30)."""
+    for nm in new_moons(date(year, months[0], 1), date(year, months[1], 28)):
+        jd = jd_from_dt(nm)
+        if ((sidereal(sun_longitude(jd), jd) - sign_start) % 360) < 30:
+            return nm
+    return None
+
+
+def vijayadashami(year):
+    """Vijayadashami as Kerala keeps it (Vidyarambham) — the day whose sunrise (~6:15 AM IST) falls in Shukla Dashami
+    (elongation 108°–120°) of Ashwin, the lunar month that starts with the new moon while the Sun is in Kanya (150°–180°)."""
+    nm = _amanta_new_moon(year, 150, (9, 10))
+    if not nm:
+        return None
+    start = nm.astimezone(IST).date()
+    for i in range(7, 14):
+        d = start + timedelta(days=i)
+        e = elongation_at(d, 6, 15)
+        if 108 <= e < 120:
+            return d
+        if 120 <= e < 132:  # Dashami never met a sunrise (kshaya tithi): it fell on the day before this one
+            return d - timedelta(days=1)
+    return None
+
+
+COMPUTED = {"diwali": diwali, "onam": onam, "ramadan": ramadan, "eid_ul_fitr": eid_ul_fitr, "eid_al_adha": eid_al_adha,
+            "vishu": vishu, "vijayadashami": vijayadashami}

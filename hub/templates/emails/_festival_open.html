@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;">
+{% if preview %}<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:transparent;">{{ preview }}{% for i in "123456789012" %}&#8199;&#847;{% endfor %}</div>{% endif %}
+{# A plain letter on purpose: no page background, banner or footer block, so Gmail reads it as a personal note (Primary), not a newsletter. #}
+<div style="max-width:560px;margin:0 auto;padding:24px 18px;font-family:Georgia,'Times New Roman',serif;color:{{ theme.ink }};">
+<div style="border-top:4px solid {{ theme.accent }};border-radius:4px;padding-top:22px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  <tr><td style="text-align:center;padding:0 6px 6px;">
+    <div style="color:{{ theme.accent }};font-size:16px;letter-spacing:8px;">{{ theme.ornament }}</div>
+    <div style="font-size:46px;line-height:1.2;margin:10px 0 6px;">{{ emoji }}</div>

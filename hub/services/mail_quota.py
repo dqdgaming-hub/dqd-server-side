@@ -17,7 +17,7 @@ from django.core.cache import cache
 
 logger = logging.getLogger("hub")
 
-CRITICAL = {"otp", "temp_password", "staff_invite", "welcome", "booking_received", "booking_approved", "booking_status", "booking_admin"}
+CRITICAL = {"otp", "temp_password", "email_changed", "staff_invite", "welcome", "booking_received", "booking_approved", "booking_status", "booking_admin"}
 _flag = contextvars.ContextVar("email_quota_flag", default=False)
 
 

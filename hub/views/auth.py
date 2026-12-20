@@ -56,6 +56,7 @@ def _issue_otp(purpose, target, payload, name):
         OTP.Purpose.SIGNUP: ("Confirm your account", "finish creating your DQD Gaming account"),
         OTP.Purpose.RESET: ("Reset your password", "reset your password"),
         OTP.Purpose.LOGIN: ("Confirm it's you", "finish signing in to the DQD admin console"),
+        OTP.Purpose.EMAIL: ("Confirm your new email", "make this the email address of your DQD Gaming account"),
     }[purpose]
     queued = emails.send_async("otp", target, f"{code} is your DQD Gaming code",
                                {"code": code, "heading": heading, "purpose_text": text, "name": name, "ttl": settings.OTP_TTL_MINUTES})
@@ -247,6 +248,7 @@ def signup_start(request):
     payload = {"first_name": first[:100], "last_name": last[:100], "email": email, "phone": phone,
                "password": make_password(password), "gender": d["gender"], "dob": dob}
     otp, sent, code = _issue_otp(OTP.Purpose.SIGNUP, email, payload, first)
+    log(request, "signup_code_sent", "auth", _mask(email), email_sent=sent)
     resp = {"otp_id": otp.id, "sent_to": _mask(email), "email_sent": sent}
     if settings.DEBUG and not sent:
         resp["dev_code"] = code
@@ -278,6 +280,7 @@ def otp_resend(request):
     if old.created_at > timezone.now() - timedelta(seconds=K.OTP_RESEND_COOLDOWN_SECONDS):
         raise ValidationError({"code": f"Please wait {K.OTP_RESEND_COOLDOWN_SECONDS} seconds before asking for another code."})
     otp, sent, code = _issue_otp(old.purpose, old.target, old.payload, old.payload.get("first_name", ""))
+    log(request, "code_resent", "auth", _mask(old.target), purpose=old.purpose, email_sent=sent)
     resp = {"otp_id": otp.id, "sent_to": _mask(old.target), "email_sent": sent}
     if settings.DEBUG and not sent:
         resp["dev_code"] = code
@@ -398,3 +401,51 @@ def change_password(request):
     user.save()
     log(request, "password_changed", "account", user)
     return Response({"ok": True})
+
+
+# ───────────────────────── change email (profile) ─────────────────────────
+@api_view(["POST"])
+@permission_classes([IsMember])
+def email_change_start(request):
+    """Step 1: check the password and the new address, then email a code to the NEW address."""
+    from django.core.validators import validate_email
+
+    user = request.user
+    new = (request.data.get("email") or "").strip().lower()
+    try:
+        validate_email(new)
+    except DjangoValidationError:
+        raise ValidationError({"email": "Enter a valid email address, like name@gmail.com."})
+    if new == (user.email or "").lower():
+        raise ValidationError({"email": "That's already your email address."})
+    if User.objects.filter(email__iexact=new).exclude(pk=user.pk).exists():
+        raise ValidationError({"email": "Another account already uses this email."})
+    if user.has_usable_password() and not user.check_password(request.data.get("current_password") or ""):
+        raise ValidationError({"current_password": "Current password is incorrect."})
+    otp, sent, code = _issue_otp(OTP.Purpose.EMAIL, new, {"user_id": str(user.id), "email": new}, user.first_name)
+    log(request, "email_change_code_sent", "account", user, new_email=_mask(new), email_sent=sent)
+    resp = {"otp_id": otp.id, "sent_to": _mask(new), "email_sent": sent}
+    if settings.DEBUG and not sent:
+        resp["dev_code"] = code
+    return Response(resp)
+
+
+@api_view(["POST"])
+@permission_classes([IsMember])
+def email_change_verify(request):
+    """Step 2: the code from the new inbox switches the account over, and the old address gets a heads-up."""
+    otp = _check_otp(request.data.get("otp_id"), request.data.get("code") or "", OTP.Purpose.EMAIL)
+    user = request.user
+    if otp.payload.get("user_id") != str(user.id):
+        raise ValidationError({"code": "This code is for a different account."})
+    new = otp.payload["email"]
+    if User.objects.filter(email__iexact=new).exclude(pk=user.pk).exists():
+        raise ValidationError({"email": "Another account already uses this email."})
+    old = user.email
+    user.email = new
+    user.save(update_fields=["email"])
+    log(request, "email_changed", "account", user, old_email=_mask(old) if old else "", new_email=_mask(new))
+    if old:
+        emails.send_async("email_changed", old, "Your DQD Gaming email was changed",
+                          {"name": user.first_name, "old_email": _mask(old), "new_email": _mask(new)})
+    return Response(MeSerializer(user).data)

@@ -35,29 +35,39 @@ class StoredFile(TimeStamped):
 
 
 # ─────────────────────────── Users & roles ───────────────────────────
+# One entry per admin sidebar section, in sidebar order, using the exact sidebar name (frontend: ADMIN_NAV in App.jsx).
+# (key, sidebar label, sidebar group, what it allows). Keys are stored on staff accounts, so never rename a key.
 STAFF_PERMISSIONS = [
-    ("dashboard", "Dashboard & analytics"),
-    ("bookings", "Bookings (view, approve, create)"),
-    ("scanner", "Ticket scanner / check-in"),
-    ("games", "Games & hourly rates"),
-    ("screens", "Screens & seating"),
-    ("events", "Events"),
-    ("combos", "Combo packs"),
-    ("happy_hours", "Happy hours"),
-    ("users", "Customers"),
-    ("loyalty", "Loyalty points"),
-    ("finance", "Revenue & expenses"),
-    ("menu", "Food & drinks menu"),
-    ("leads", "Guest leads & visitors"),
-    ("logs", "Activity logs"),
-    ("vitals", "System vitals"),
-    ("backups", "Backups (download)"),
-    ("feedback", "Feedback & reviews"),
-    ("settings", "Opening hours"),
-    ("live", "Live café status (3D floor)"),
-    ("notify", "Notifications & emails to players"),
+    ("dashboard", "Dashboard", "Overview", "Business overview, charts and who is online"),
+    ("bookings", "Bookings", "Overview", "View, approve, create and edit bookings"),
+    ("scanner", "Ticket scanner", "Overview", "Scan e-tickets and check players in"),
+    ("live", "Live café", "Overview", "Update station status on the live floor"),
+    ("leads", "WhatsApp bookings", "Overview", "Confirm or reject bookings that came in on WhatsApp"),
+    ("screens", "Screens & spaces", "Catalogue", "Add and edit screens, seating and private spaces"),
+    ("games", "Games", "Catalogue", "Add and edit games and hourly rates"),
+    ("events", "Events", "Catalogue", "Add and edit events"),
+    ("combos", "Combo packs", "Catalogue", "Add and edit combo packs"),
+    ("happy_hours", "Happy hours", "Catalogue", "Add and edit happy-hour discounts"),
+    ("menu", "Food & drinks", "Catalogue", "Add and edit the food and drinks menu"),
+    ("users", "Customers", "People", "View, add, suspend and reset customer accounts"),
+    ("loyalty", "Loyalty points", "People", "Add or redeem points and send points messages"),
+    ("birthdays", "Birthdays", "People", "Birthday list, wishes and the birthday treat"),
+    ("mail", "Mail", "Messages", "Read, reply to and send email from the shared inbox"),
+    ("notify", "Notifications & emails", "Messages", "Send notifications and bulk emails to players"),
+    ("feedback", "Feedback & reviews", "Messages", "Read and manage feedback"),
+    ("finance", "Revenue & expenses", "Business", "Revenue reports and expense entries"),
+    ("visitors", "Website visitors", "System", "Website visitors, devices and who is online"),
+    ("logs", "Activity logs", "System", "See everything signed-in users and visitors did"),
+    ("vitals", "Vitals", "System", "Server health and performance"),
+    ("backups", "Backups", "System", "Create and download backups"),
+    ("settings", "Hours, season & settings", "System", "Opening hours, season theme and site settings"),
 ]
-PERMISSION_KEYS = [k for k, _ in STAFF_PERMISSIONS]
+PERMISSION_KEYS = [p[0] for p in STAFF_PERMISSIONS]
+# Sidebar sections that are never given to staff (shown locked in the staff form so the list matches the sidebar).
+SUPER_ADMIN_SECTIONS = [
+    ("staff", "Staff & permissions", "People", "Only the super admin can manage staff"),
+    ("firewall", "Firewall", "System", "Only the super admin can change the firewall"),
+]
 
 # Funny cartoon avatars shipped with the web app (/avatars/fun-01.svg … fun-20.svg).
 AVATAR_PRESETS = [f"fun-{i:02d}" for i in range(1, 21)]
@@ -171,6 +181,7 @@ class OTP(TimeStamped):
         SIGNUP = "signup"
         RESET = "reset"
         LOGIN = "login"  # second step for staff / admin sign-in
+        EMAIL = "email"  # confirm a new email address (profile → change email)
 
     purpose = models.CharField(max_length=20, choices=Purpose.choices)
     target = models.CharField(max_length=254, db_index=True)
@@ -243,6 +254,23 @@ class Game(Publishable):
         override = next((r for r in self.hour_rates.all() if r.hour == hour), None)
         return override.rate if override else self.default_rate
 
+    def price_for_minutes(self, minutes):
+        """Per-player price for a session length from the duration prices (e.g. 30 min ₹60, 1 hr ₹100, 2 hr ₹160).
+
+        An exact match wins. Otherwise the cheapest mix of listed durations that adds up exactly (3 hr = 2 hr + 1 hr).
+        None when the game has no duration prices or nothing adds up, so the per-hour rate applies instead."""
+        tiers = {p.minutes: p.price for p in self.duration_prices.all()}
+        if not tiers or minutes <= 0:
+            return None
+        if minutes in tiers:
+            return tiers[minutes]
+        best = {0: 0}
+        for m in range(30, minutes + 1, 30):
+            options = [best[m - t] + p for t, p in tiers.items() if t <= m and (m - t) in best]
+            if options:
+                best[m] = min(options)
+        return best.get(minutes)
+
 
 class GameHourRate(models.Model):
     """Optional per-hour price override (e.g. cheaper mornings)."""
@@ -255,6 +283,19 @@ class GameHourRate(models.Model):
         db_table = "game_hour_rates"
         unique_together = [("game", "hour")]
         ordering = ["hour"]
+
+
+class GameDurationPrice(models.Model):
+    """Price per player for a session length, e.g. 30 min ₹60, 1 hr ₹100, 2 hr ₹160."""
+
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="duration_prices")
+    minutes = models.PositiveSmallIntegerField(help_text="Session length in minutes (multiples of 30)")
+    price = models.DecimalField(max_digits=9, decimal_places=2, help_text="Price per player for the whole session")
+
+    class Meta:
+        db_table = "game_duration_prices"
+        unique_together = [("game", "minutes")]
+        ordering = ["minutes"]
 
 
 class Screen(TimeStamped):
@@ -274,6 +315,8 @@ class Screen(TimeStamped):
     description = models.TextField(blank=True)
     capacity = models.PositiveSmallIntegerField(default=4, help_text="Max players / seats")
     games = models.ManyToManyField(Game, related_name="screens", blank=True)
+    runs_simulator = models.BooleanField(default=False, help_text="Gaming screens only (e.g. a PS5 with a wheel): simulator games can be "
+                                                                  "booked on it too. It runs as a simulator just for that booking.")
     hourly_rate = models.DecimalField(max_digits=9, decimal_places=2, default=0, help_text="Streaming spaces: price per hour for the whole room")
     amenities = models.JSONField(default=list, blank=True)
     image = models.ForeignKey(StoredFile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -406,6 +449,8 @@ class Booking(TimeStamped):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
     payment_status = models.CharField(max_length=20, choices=Payment.choices, default=Payment.UNPAID)
     payment_method = models.CharField(max_length=30, blank=True)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                      help_text="What the customer actually paid, entered by staff (empty = the booking total)")
     source = models.CharField(max_length=20, default="online")  # online | admin
     notes = models.TextField(blank=True)
     admin_note = models.TextField(blank=True)
@@ -449,7 +494,9 @@ class Booking(TimeStamped):
 
     @property
     def hours(self):
-        return max(1, round((self.end_at - self.start_at) / timedelta(hours=1)))
+        """Session length in hours, to the half hour (0.5, 1, 1.5 …); whole numbers come back as int."""
+        h = max(0.5, round((self.end_at - self.start_at) / timedelta(minutes=30)) / 2)
+        return int(h) if h == int(h) else h
 
 
 class BookingPlayer(models.Model):
@@ -633,6 +680,8 @@ class SiteSetting(models.Model):
     stats_base_bookings = models.PositiveIntegerField(default=0, help_text="Bookings before this website")
     stats_base_customers = models.PositiveIntegerField(default=0, help_text="Happy customers before this website")
     active_season = models.CharField(max_length=30, blank=True, help_text="Last season seen by the daily season check")
+    festival_check = models.JSONField(default=dict, blank=True,
+                                      help_text="Last Calendarific comparison: {checked_at, years, results: {year: {key: {ours, api, match}}}, error}")
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 

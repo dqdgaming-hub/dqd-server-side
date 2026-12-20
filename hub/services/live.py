@@ -89,7 +89,7 @@ def _game_info(s, games=None):
     from hub.serializers import file_url
 
     return {"title": g.title.replace("[demo]", "").strip(), "image": file_url(g.image) if g.image_id else None,
-            "category": g.category.name if g.category_id else ""}
+            "category": g.category.name if g.category_id else "", "category_slug": g.category.slug if g.category_id else ""}
 
 
 def public_station(s, cafe=None, games=None):
@@ -137,6 +137,19 @@ def _games_for(stations):
     return {g.title.lower(): g for g in Game.objects.filter(cond).select_related("category", "image")}
 
 
+def _kitchen_follows_floor(stations, cafe):
+    """The kitchen shows closed outside opening hours / on a closed day (even if PS5 sessions are still running),
+    and while every other area is closed (no place open, busy or reserved).
+    Display only: the stored status is untouched, so it shows open again as soon as it's opening time."""
+    others = [s for s in stations if s["kind"] != "kitchen"]
+    floor_closed = others and not any(s["status"] in (AVAILABLE, OCCUPIED, RESERVED) for s in others)
+    if not cafe["open"] or floor_closed:
+        for s in stations:
+            if s["kind"] == "kitchen" and s["status"] != CLOSED:
+                s.update(status=CLOSED, activity="", players=0, mode="", expected_free_at=None, session_started_at=None)
+    return stations
+
+
 def summary(stations):
     """Dashboard numbers, computed from the public statuses (never hardcoded)."""
     places = [s for s in stations if s["kind"] in GAMING_KINDS]
@@ -156,7 +169,7 @@ def snapshot(sync=True):
     cafe = cafe_state()
     rows = _stations()
     games = _games_for(rows)
-    stations = [public_station(s, cafe, games) for s in rows]
+    stations = _kitchen_follows_floor([public_station(s, cafe, games) for s in rows], cafe)
     latest = max((s["updated_at"] for s in stations if s["updated_at"]), default=None)
     return {"type": "snapshot", "cafe": cafe, "stations": stations, "summary": summary(stations),
             "updated_at": latest, "server_time": timezone.now().isoformat()}
@@ -288,8 +301,10 @@ RESERVE_AHEAD_MINUTES = 60   # an approved booking starting within the hour show
 
 
 def _mode_for(s, b):
+    from hub.services.booking import is_sim_game
+
     modes = s.modes or []
-    if "simulator" in modes and b.game_id and b.game.category_id and "sim" in (b.game.category.slug or ""):
+    if "simulator" in modes and b.game_id and is_sim_game(b.game):
         return "simulator"
     return modes[0] if modes else ""
 
@@ -395,6 +410,9 @@ def resync_soon(sender=None, instance=None, **_kwargs):
         # the screen is the master record: its name and seats are what the floor shows
         LiveStation.objects.filter(screen_id=instance.pk).exclude(name=instance.name, capacity=instance.capacity).update(
             name=instance.name[:60], capacity=instance.capacity)
+        # a PS5 that can run simulator games gets the Simulator mode on the floor (and loses it when switched off)
+        modes = ["ps5", "simulator"] if instance.runs_simulator else ["ps5"]
+        LiveStation.objects.filter(screen_id=instance.pk, kind="ps5").exclude(modes=modes).update(modes=modes)
 
     def run():
         try:

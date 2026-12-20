@@ -14,7 +14,11 @@ from hub.models import SiteSetting
 from hub.services import loyalty, notify
 from hub.services.booking import create_booking, get_item
 from hub.services.logs import log
-from hub.services.tickets import qr_png, ticket_pdf, ticket_token
+from django.core import signing
+from django.http import Http404
+from rest_framework.permissions import AllowAny
+
+from hub.services.tickets import qr_png, read_share_token, ticket_pdf, ticket_token
 
 
 def _base_qs():
@@ -84,8 +88,27 @@ def ticket(request, code):
         raise ValidationError({"detail": "Not your booking."})
     if b.status not in (Booking.Status.APPROVED, Booking.Status.CHECKED_IN, Booking.Status.COMPLETED):
         raise ValidationError({"detail": "Your ticket is ready once the booking is approved."})
+    log(request, "ticket_downloaded", "booking", b.code)
     resp = HttpResponse(ticket_pdf(b), content_type="application/pdf")
     resp["Content-Disposition"] = f'attachment; filename="DQD-ticket-{b.code}.pdf"'
+    return resp
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def ticket_share(request, token):
+    """No-login ticket PDF behind a signed link (the one sent to the customer on WhatsApp)."""
+    try:
+        b = _base_qs().get(pk=read_share_token(token))
+    except (signing.BadSignature, Booking.DoesNotExist, KeyError, ValueError):
+        raise Http404("This ticket link is invalid or has expired.")
+    if b.status not in (Booking.Status.APPROVED, Booking.Status.CHECKED_IN, Booking.Status.COMPLETED):
+        raise Http404("This ticket is no longer active.")
+    log(request, "ticket_link_opened", "booking", b.code)
+    resp = HttpResponse(ticket_pdf(b), content_type="application/pdf")
+    resp["Content-Disposition"] = f'inline; filename="DQD-ticket-{b.code}.pdf"'
+    resp["Cache-Control"] = "private, no-store"
+    resp["X-Robots-Tag"] = "noindex"
     return resp
 
 

@@ -62,9 +62,14 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "hub.middleware.RequestTimingMiddleware",
     "hub.services.mail_quota.EmailQuotaHeaderMiddleware",
+    "hub.middleware.ActivityLogMiddleware",  # logs failed requests and un-logged changes for users and visitors
 ]
 # Let the website read these response headers (needed when the site and the API are on different domains).
 CORS_EXPOSE_HEADERS = ["X-Email-Quota", "Content-Disposition"]
+# The website sends its anonymous visitor id so activity logs can link a visitor's actions together.
+from corsheaders.defaults import default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = [*default_headers, "x-visitor-id"]
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -174,6 +179,8 @@ if env_bool("USE_X_FORWARDED_PROTO", False):
 # Without a key, emails are printed to the console (development). SMTP still works via EMAIL_BACKEND=…smtp.EmailBackend
 # (Resend SMTP: host smtp.resend.com, port 587, user "resend", password = the API key).
 RESEND_API_KEY = env("RESEND_API_KEY", "")
+# Signing secret (whsec_…) of the Resend webhook pointing at /api/webhooks/resend — powers live updates on Admin → Mail.
+RESEND_WEBHOOK_SECRET = env("RESEND_WEBHOOK_SECRET", "")
 # Resend plan limits. Codes, passwords and booking tickets keep EMAIL_CRITICAL_RESERVE of each day for themselves.
 EMAIL_DAILY_LIMIT = env_int("EMAIL_DAILY_LIMIT", 100)
 EMAIL_MONTHLY_LIMIT = env_int("EMAIL_MONTHLY_LIMIT", 3000)
@@ -187,6 +194,9 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 EMAIL_TIMEOUT = env_int("EMAIL_TIMEOUT", 15)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "DQD Gaming <no-reply@dqdgaming.com>")
+# Festival greetings: a friendly sender and a real inbox to reply to help them land in Gmail's Primary tab.
+FESTIVAL_FROM_EMAIL = env("FESTIVAL_FROM_EMAIL", "")   # e.g. "DQD Gaming Hub <hello@dqdgaming.com>"; empty = DEFAULT_FROM_EMAIL
+REPLY_TO_EMAIL = env("REPLY_TO_EMAIL", "")             # a mailbox someone reads, e.g. hello@dqdgaming.com
 # Booking alerts go here; if empty, every active admin/super admin with an email gets them.
 ADMIN_NOTIFY_EMAILS = env_list("ADMIN_NOTIFY_EMAILS", "")
 
@@ -198,6 +208,8 @@ ADMIN_LOGIN_OTP = env_bool("ADMIN_LOGIN_OTP", True)
 GOOGLE_PLACES_API_KEY = env("GOOGLE_PLACES_API_KEY", "")
 GOOGLE_PLACE_ID = env("GOOGLE_PLACE_ID", "")
 GOOGLE_MAPS_QUERY = env("GOOGLE_MAPS_QUERY", "DQD Gaming Hub, Kadavanthra, Kochi")
+# Calendarific (https://calendarific.com): optional. Only used twice a year to double-check festival dates.
+CALENDARIFIC_API_KEY = env("CALENDARIFIC_API_KEY", "")
 FRONTEND_URL = env("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 # Browser origins allowed to open the live WebSocket (defaults: the CORS origins + the site itself).
 WEBSOCKET_ALLOWED_ORIGINS = env_list("WEBSOCKET_ALLOWED_ORIGINS", ",".join([*CORS_ALLOWED_ORIGINS, FRONTEND_URL]))
@@ -233,8 +245,12 @@ CELERY_TASK_TIME_LIMIT = 300
 CELERY_RESULT_EXPIRES = 3600
 CELERY_BEAT_SCHEDULE = {
     "monthly-backup": {"task": "hub.tasks.monthly_backup_task", "schedule": crontab(minute=15, hour=3, day_of_month=1)},
+    # Birthday wishes at 8 AM, festival greetings at 12:05 AM; each runs again later as a catch-up (never sends twice).
     "birthday-wishes": {"task": "hub.tasks.birthday_wishes_task", "schedule": crontab(minute=0, hour=8)},
+    "birthday-wishes-catchup": {"task": "hub.tasks.birthday_wishes_task", "schedule": crontab(minute=0, hour=13)},
     "season-check": {"task": "hub.tasks.season_check_task", "schedule": crontab(minute=5, hour=0)},
+    "festival-greetings-catchup": {"task": "hub.tasks.festival_greetings_today_task", "schedule": crontab(minute=5, hour=10)},
+    "festival-dates-check": {"task": "hub.tasks.festival_check_task", "schedule": crontab(minute=30, hour=6, day_of_month=1, month_of_year="1,6")},
     "weekly-cleanup": {"task": "hub.tasks.cleanup_task", "schedule": crontab(minute=30, hour=4, day_of_week=1)},
     # Live café follows the booking calendar (reserved -> occupied -> free) and finished bookings earn points.
     "live-sync": {"task": "hub.tasks.live_sync_task", "schedule": 60.0},
