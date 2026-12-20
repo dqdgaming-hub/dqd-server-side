@@ -21,7 +21,7 @@ from hub.serializers import (CategorySerializer, ComboSerializer, EventSerialize
 from hub.services import seasons
 from hub.services import birthday_offer, pubcache
 from hub.services.booking import day_slots, get_item, quote, validate_request
-from hub.services.files import read_file
+from hub.services import files
 from hub.services.logs import log
 from hub.services.net import client_ip, device_info
 from hub.services.tickets import reviews_qr_pdf, reviews_qr_png
@@ -47,23 +47,23 @@ def site_info():
 
 
 def _menu():
-    return m.MenuItem.objects.filter(status="active").select_related("image")
+    return m.MenuItem.objects.filter(status="active")
 
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def menu(request):
-    return Response(pubcache.cached("menu", 300, lambda: {"items": MenuItemSerializer(_menu(), many=True).data,
-                                                           "categories": [{"key": k, "label": v} for k, v in m.MenuItem.Category.choices]}))
+    return pubcache.respond(request, "menu", 300, lambda: {"items": MenuItemSerializer(_menu(), many=True).data,
+                                                           "categories": [{"key": k, "label": v} for k, v in m.MenuItem.Category.choices]})
 
 
 def _spaces():
     # A space shows on the website once it has an hourly price (the default Mini Theatre starts unpriced).
-    return m.Screen.objects.filter(space_type="streaming", status="active", hourly_rate__gt=0).select_related("image")
+    return m.Screen.objects.filter(space_type="streaming", status="active", hourly_rate__gt=0)
 
 
 def _games():
-    return m.Game.objects.filter(status="active").select_related("category", "image").prefetch_related("hour_rates", "duration_prices")
+    return m.Game.objects.filter(status="active").select_related("category").prefetch_related("hour_rates", "duration_prices")
 
 
 def _events_upcoming():
@@ -75,7 +75,7 @@ def _events_upcoming():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def home(request):
-    return Response(pubcache.cached("home", 120, _home_payload))
+    return pubcache.respond(request, "home", 120, _home_payload)
 
 
 def _home_payload():
@@ -95,14 +95,14 @@ def _home_payload():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def site(request):
-    return Response(pubcache.cached("site", 60, site_info))
+    return pubcache.respond(request, "site", 60, site_info)
 
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def categories(request):
-    return Response(pubcache.cached("categories", 600, lambda: CategorySerializer(
-        m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data))
+    return pubcache.respond(request, "categories", 600, lambda: CategorySerializer(
+        m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data)
 
 
 @api_view(["GET"])
@@ -124,7 +124,7 @@ def catalog_list(request, kind):
     }.get(kind)
     if not build:
         raise Http404
-    return Response(pubcache.cached(f"catalog:{kind}", 120, build))
+    return pubcache.respond(request, f"catalog:{kind}", 120, build)
 
 
 def _int(v, default, name):
@@ -379,21 +379,15 @@ def guest_lead(request):
 
 
 # ───────────── encrypted file delivery ─────────────
-@cache_control(max_age=86400, private=False)
-def serve_file(request, pk):
-    """Public images only (backups are never served here). Files are immutable — a new upload gets a new id —
-    so browsers and CDNs may cache them for a year."""
-    etag = f'"{pk}"'
-    if request.META.get("HTTP_IF_NONE_MATCH") == etag:
-        resp = HttpResponse(status=304)
-    else:
-        f = get_object_or_404(m.StoredFile, pk=pk, kind="image")
-        resp = HttpResponse(read_file(f), content_type=f.content_type)
-    resp["ETag"] = etag
-    resp["Cache-Control"] = "public, max-age=31536000, immutable"
-    resp["X-Content-Type-Options"] = "nosniff"
-    resp["Cross-Origin-Resource-Policy"] = "cross-origin"
-    return resp
+def serve_file(request, pk, variant=None):
+    """Public images only (backups and attachments are never served here). Files are immutable — a new upload gets
+    a new id — so browsers and CDNs may cache them for a year. /api/files/<id>/thumb and /medium are smaller copies."""
+    if variant and variant not in dict(files.VARIANTS):
+        raise Http404
+    if files.not_modified(request, files.etag_for(pk, variant)):  # revalidation without touching the database
+        return files.not_modified_response(pk, variant, public=True)
+    f = get_object_or_404(m.StoredFile.objects.defer("data"), pk=pk, kind="image")
+    return files.respond(request, f, variant, public=True)
 
 
 @api_view(["GET"])
@@ -431,7 +425,9 @@ def share_page(request, kind, pk):
 <meta name="twitter:description" content="{d}"><meta name="twitter:image" content="{img}">
 <meta http-equiv="refresh" content="0;url={url}"></head>
 <body style="background:#070d18;color:#eaf3ff;font-family:sans-serif"><a href="{url}" style="color:#5ee6ff">Open {t}</a></body></html>"""
-    return HttpResponse(html)
+    resp = HttpResponse(html)
+    resp["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    return resp
 
 
 # Date each static page's text last changed: bump it when you edit that page (frontend/src/pages/public/…).
@@ -561,7 +557,7 @@ def _google_reviews():
 def reviews(request):
     """Reviews page: Google (if configured) + reviews visitors left here that staff published."""
     st = m.SiteSetting.get()
-    pub = m.Feedback.objects.filter(published=True).exclude(message="").select_related("user", "user__avatar").order_by("-created_at")[:60]
+    pub = m.Feedback.objects.filter(published=True).exclude(message="").select_related("user").order_by("-created_at")[:60]
     rated = m.Feedback.objects.filter(published=True).exclude(rating=None)
     return Response({
         "google": _google_reviews(),
@@ -573,7 +569,7 @@ def reviews(request):
             "reviews": [{
                 "id": str(f.uid), "name": (f.user.full_name if f.user else f.name) or "Guest", "rating": f.rating, "text": f.message,
                 "created_at": f.created_at,
-                "avatar_url": file_url(f.user.avatar) if f.user and f.user.avatar_id else None,
+                "avatar_url": file_url(f.user.avatar_id) if f.user else None,
                 "avatar_preset": f.user.avatar_preset if f.user else "",
             } for f in pub],
         },
@@ -586,6 +582,7 @@ def reviews_qr(request):
     """Public QR image for the Reviews page; loading it should not create an activity-log entry."""
     resp = HttpResponse(reviews_qr_png(), content_type="image/png")
     resp["Cache-Control"] = "public, max-age=86400"
+    resp["Cross-Origin-Resource-Policy"] = "cross-origin"  # shown with <img> on the website
     resp["X-Content-Type-Options"] = "nosniff"
     return resp
 

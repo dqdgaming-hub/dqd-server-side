@@ -15,7 +15,7 @@ from PIL import Image
 from rest_framework.exceptions import ValidationError
 
 from hub.models import Poster, StoredFile
-from hub.services.files import MAX_UPLOAD, _encode_image, forget, store_bytes
+from hub.services.files import MAX_UPLOAD, encode_image, forget, store_bytes
 
 MAX_SIDE = 2000          # design size limit (px) for width and height
 MIN_SIDE = 200
@@ -107,7 +107,7 @@ def store_render(poster, upload, user):
     """Store the published PNG as-is (lossless, high resolution) plus a 1200 px WebP for og:image."""
     raw, _size = _read_png(upload)
     png = store_bytes(f"{poster.slug}.png", raw, "image/png", kind="image", user=user)
-    webp, ctype = _encode_image(raw, 1200)
+    webp, ctype, *_ = encode_image(raw, 1200)  # (bytes, type, width, height, variants): the preview needs no variants
     prev = store_bytes(f"{poster.slug}.webp", webp, ctype, kind="image", user=user)
     replace_file(poster, "image", png)
     replace_file(poster, "preview", prev)

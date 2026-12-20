@@ -22,9 +22,10 @@ ENV DJANGO_SETTINGS_MODULE=config.settings.development
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 FROM base AS prod
-ENV DJANGO_SETTINGS_MODULE=config.settings.production \
-    WEB_CONCURRENCY=3
+# Worker count, timeouts and recycling live in config/gunicorn.conf.py and are sized from the container's CPUs and
+# memory limit at start (config/sizing.py). Set WEB_CONCURRENCY only to force a number.
+ENV DJANGO_SETTINGS_MODULE=config.settings.production
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
 # ASGI so the live café WebSocket (/api/ws/live) works; Caddy already proxies /api/* including upgrades.
-CMD ["gunicorn", "config.asgi:application", "-k", "uvicorn_worker.UvicornWorker", "--bind", "0.0.0.0:8000", "--timeout", "120", "--access-logfile", "-"]
+CMD ["gunicorn", "-c", "config/gunicorn.conf.py", "config.asgi:application"]

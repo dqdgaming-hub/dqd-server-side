@@ -88,7 +88,7 @@ def _game_info(s, games=None):
         return None
     from hub.serializers import file_url
 
-    return {"title": g.title.replace("[demo]", "").strip(), "image": file_url(g.image) if g.image_id else None,
+    return {"title": g.title.replace("[demo]", "").strip(), "image": file_url(g.image_id),
             "category": g.category.name if g.category_id else "", "category_slug": g.category.slug if g.category_id else ""}
 
 
@@ -119,7 +119,7 @@ def public_station(s, cafe=None, games=None):
 def _stations():
     from hub.models import LiveStation
 
-    return list(LiveStation.objects.select_related("screen", "booking__game__category", "booking__game__image"))
+    return list(LiveStation.objects.select_related("screen", "booking__game__category"))
 
 
 def _games_for(stations):
@@ -134,7 +134,7 @@ def _games_for(stations):
     cond = Q()
     for n in names:
         cond |= Q(title__iexact=n)
-    return {g.title.lower(): g for g in Game.objects.filter(cond).select_related("category", "image")}
+    return {g.title.lower(): g for g in Game.objects.filter(cond).select_related("category")}
 
 
 def _kitchen_follows_floor(stations, cafe):

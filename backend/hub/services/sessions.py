@@ -70,5 +70,5 @@ def row(s, with_user=True):
     if with_user:
         u = s.user
         out["user"] = {"id": str(u.id), "name": u.full_name, "email": u.email, "phone": u.phone, "role": u.role,
-                       "avatar_url": file_url(u.avatar), "avatar_preset": u.avatar_preset}
+                       "avatar_url": file_url(u.avatar_id), "avatar_preset": u.avatar_preset}
     return out

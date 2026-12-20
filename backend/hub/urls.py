@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from hub.views import admin, auth, health, mailbox, member, posters, public
 
 router = DefaultRouter(trailing_slash=False)
+router.include_root_view = False  # no public index of admin endpoints at /api/admin/
 router.register("games", admin.GameViewSet, basename="admin-games")
 router.register("screens", admin.ScreenViewSet, basename="admin-screens")
 router.register("events", admin.EventViewSet, basename="admin-events")
@@ -19,7 +20,9 @@ for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.goo
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
                     (public.quote_view, "booking"), (public.feedback, "lead"),
-                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth"), (public.track_error, "crash")]:
+                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth"),
+                    (auth.refresh, "refresh"), (public.track_visit, "track"), (public.track_view, "track"), (public.track_error, "crash"),
+                    (public.reviews_qr_pdf_download, "pdf"), (member.ticket, "pdf"), (member.ticket_share, "share")]:
     view.cls.throttle_scope = scope
 
 urlpatterns = [
@@ -40,6 +43,7 @@ urlpatterns = [
     path("stats", public.stats),
     path("track/guest-booking", public.guest_lead),
     path("files/<uuid:pk>", public.serve_file),
+    path("files/<uuid:pk>/<slug:variant>", public.serve_file),
     path("season", public.season),
     path("feedback", public.feedback),
     path("menu", public.menu),

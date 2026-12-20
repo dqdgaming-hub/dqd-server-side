@@ -120,11 +120,22 @@
     Content-Type = "application/manifest+json"
     Cache-Control = "no-cache"
 
+# Security headers for every page. The Content-Security-Policy allows exactly what the site uses:
+#   scripts   — our bundle, the inline theme snippet in index.html (by hash: if you edit that <script>, update the
+#               hash; `npm test` fails until you do) and Google sign-in;
+#   styles    — our CSS, inline style attributes (React / Framer Motion), Google Fonts, Google sign-in;
+#   images    — any https image (API uploads, Google review photos and avatars, images inside emails in Admin → Mail);
+#   connect   — the API + live café WebSocket (replace api.dqdgaming.com with your API domain), Google sign-in,
+#               PeerJS matchmaking for the online arcade (WebRTC itself isn't governed by CSP);
+#   frames    — Google sign-in, the Google Maps embeds on Contact and Reviews. Nothing may frame this site.
+# WhatsApp / social links are plain navigations and are not affected. The 3D café (three.js) needs no eval.
 [[headers]]
   for = "/*"
   [headers.values]
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(self), microphone=(), geolocation=()"
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
     X-Frame-Options = "DENY"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'sha256-OLsZ7RuUoXIrFXSSPa7VlDnXVlQ7F57ua9VRnX5xrIA=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://api.dqdgaming.com wss://api.dqdgaming.com https://accounts.google.com/gsi/ https://0.peerjs.com wss://0.peerjs.com; frame-src https://accounts.google.com/gsi/ https://www.google.com https://maps.google.com; worker-src 'self' blob:; media-src 'self' data: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"

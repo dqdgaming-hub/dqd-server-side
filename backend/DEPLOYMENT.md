@@ -195,6 +195,53 @@ source ~/.bashrc
 
 ---
 
+## 7b. Scaling, security and file storage (first rollout)
+
+What changed: workers, Celery, Postgres and Redis size themselves from the CPUs and RAM each container gets;
+Caddy adds request-size limits, slow-client timeouts and scanner blocking; stored files become compressed +
+AES-GCM encrypted with image variants. Details: `docs/SECURITY.md`.
+
+On the server, in `~/dqdgaming/backend`:
+
+```bash
+git pull                                   # or copy the new backend/ over
+bash deploy/size-host.sh                   # prints container limits for this VM
+nano .env.production                       # paste those lines; keep NUM_PROXIES=1 unless a CDN is in front
+docker run --rm -v "$PWD/deploy/Caddyfile.api:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+dqd build backend worker beat              # new Python packages: psutil, zstandard, psycopg-pool
+dqd run --rm backend python manage.py migrate
+dqd up -d                                  # containers restart with the new limits and healthchecks
+dqd run --rm backend python manage.py files_migrate            # dry run: what would change
+dqd run --rm backend python manage.py files_migrate --apply    # converts files (takes a safety backup first)
+dqd run --rm backend python manage.py files_migrate --verify   # every file decrypts and matches its hash
+dqd run --rm backend python manage.py files_bench              # storage size and serving time
+```
+
+`files_migrate` is safe to stop and run again. Old-format files keep working until they are converted.
+
+### fail2ban (recommended)
+
+Caddy writes a JSON access log to `/var/log/caddy/access.log` (mount it to the host in `docker-compose.prod.yml`
+if you change paths). Ban IPs that probe for `.php`, `wp-admin`, `.env`, `.git` and similar:
+
+```ini
+# /etc/fail2ban/filter.d/dqd-caddy-probes.conf
+[Definition]
+failregex = "remote_ip":"<HOST>".*"uri":"[^"]*(\.php|/wp-|/\.env|/\.git/|/phpmyadmin|/cgi-bin/)[^"]*".*"status":404
+# /etc/fail2ban/jail.d/dqd.conf
+[dqd-caddy-probes]
+enabled  = true
+filter   = dqd-caddy-probes
+logpath  = /var/log/caddy/access.log
+maxretry = 5
+findtime = 10m
+bantime  = 24h
+```
+
+Then `sudo systemctl restart fail2ban` and check with `sudo fail2ban-client status dqd-caddy-probes`.
+
+---
+
 ## 8. Environment variables (`.env.production`)
 
 | Variable | Meaning |
@@ -206,7 +253,12 @@ source ~/.bashrc
 | `DJANGO_ALLOWED_HOSTS` | Host names the API answers to |
 | `FRONTEND_URL`, `API_PUBLIC_URL` | Public website URL; public API origin (used in emails, image links, share pages) |
 | `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Website origins allowed to call the API / live socket |
-| `WEB_CONCURRENCY` | API worker processes (3 is fine for 1–4 CPUs) |
+| `WEB_CONCURRENCY`, `CELERY_CONCURRENCY` | Optional. Worker counts are computed from the container's CPUs and RAM (`config/sizing.py`); set these only to override |
+| `DB_CPUS`, `DB_MEM_LIMIT`, `API_CPUS`, `API_MEM_LIMIT`, `WORKER_*`, `REDIS_*`, `CADDY_*`, `PG_MAX_CONNECTIONS` | Container limits; print values for your VM with `bash deploy/size-host.sh` |
+| `DB_POOL`, `DB_POOL_MAX` | Database connection pool per web process (`DB_POOL=1` to turn on) |
+| `NUM_PROXIES` | Proxies in front of Django (1 = Caddy; 2 if a CDN sits in front). Decides which IP rate limits see |
+| `THROTTLE_*`, `OTP_PER_TARGET_HOUR` | Rate limits (see docs/SECURITY.md) |
+| `FILE_LRU_MB` | In-memory cache for decrypted hot images per process (default 32) |
 | `DB_*`, `POSTGRES_*` | Database (keep the two sets equal) |
 | `CELERY_*`, `CACHE_URL`, `CHANNEL_REDIS_URL` | Redis databases for jobs, cache/rate limits and WebSockets |
 | `RESEND_API_KEY`, `DEFAULT_FROM_EMAIL`, `EMAIL_BACKEND` | Email via Resend (leave `EMAIL_BACKEND` empty) |

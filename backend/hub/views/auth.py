@@ -46,8 +46,26 @@ def _hash(code, otp_target):
     return salted_hmac("dqd-otp", f"{otp_target}:{code}").hexdigest()
 
 
+def _target_quota(target):
+    """At most OTP_PER_TARGET_HOUR codes per address per hour, whichever IPs ask (inbox flooding, email quota)."""
+    import hashlib
+
+    from django.core.cache import cache
+
+    key = "otp:target:" + hashlib.sha256(target.lower().encode()).hexdigest()[:32]
+    cache.add(key, 0, 3600)
+    try:
+        n = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, 3600)
+        n = 1
+    if n > settings.OTP_PER_TARGET_HOUR:
+        raise Throttled(detail="Too many codes were sent to this address. Please try again in an hour.")
+
+
 def _issue_otp(purpose, target, payload, name):
     _otp_guard(target)
+    _target_quota(target)
     OTP.objects.filter(purpose=purpose, target=target, used=False).update(used=True)
     code = f"{secrets.randbelow(1_000_000):06d}"
     otp = OTP.objects.create(purpose=purpose, target=target, code_hash=_hash(code, target), payload=payload,
@@ -295,7 +313,12 @@ def forgot_password(request):
     if not user or not user.email:
         # Same shape either way so we don't reveal which accounts exist.
         return Response({"otp_id": None, "sent_to": "your email if the account exists"})
-    otp, sent, code = _issue_otp(OTP.Purpose.RESET, user.email, {"user_id": str(user.id)}, user.first_name)
+    try:
+        otp, sent, code = _issue_otp(OTP.Purpose.RESET, user.email, {"user_id": str(user.id)}, user.first_name)
+    except Throttled:
+        # Same answer as an unknown account, so the per-address limit can't be used to find out who has one.
+        log(request, "password_reset_throttled", "auth", user, actor=user, level="warning")
+        return Response({"otp_id": None, "sent_to": "your email if the account exists"})
     log(request, "password_reset_requested", "auth", user, actor=user)
     resp = {"otp_id": otp.id, "sent_to": _mask(user.email)}
     if settings.DEBUG and not sent:

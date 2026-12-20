@@ -226,8 +226,17 @@ def public_poster_png(request, slug):
 
 
 def public_poster_pdf(request, slug):
+    """Building a PDF is CPU-heavy, so each published version is built once and served from the cache after that
+    (the key changes whenever the poster is saved, so an edit never serves an old PDF)."""
+    from django.core.cache import cache
+
     p = _published(slug)
-    return _download(p, svc.pdf_bytes(p, read_file(p.image)), "pdf", "application/pdf")
+    key = f"poster-pdf:{p.pk}:{int(p.updated_at.timestamp())}"
+    raw = cache.get(key)
+    if raw is None:
+        raw = svc.pdf_bytes(p, read_file(p.image))
+        cache.set(key, raw, 60 * 60 * 24)
+    return _download(p, raw, "pdf", "application/pdf")
 
 
 def poster_share_page(request, slug):

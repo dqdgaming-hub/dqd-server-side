@@ -17,13 +17,19 @@ class TimeStamped(models.Model):
 
 # ─────────────────────────── Encrypted file storage ───────────────────────────
 class StoredFile(TimeStamped):
-    """Every uploaded file lives here, encrypted (Fernet), never on disk."""
+    """Every uploaded file lives here, compressed + encrypted (AES-256-GCM "DQE1" envelope, see services/crypto.py),
+    never on disk. Images also get smaller variants (FileVariant). Rows from before the envelope hold Fernet tokens
+    until `manage.py files_migrate --apply` converts them."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     kind = models.CharField(max_length=12, default="image", db_index=True, help_text="image | backup | file")
     name = models.CharField(max_length=255)
     content_type = models.CharField(max_length=120)
-    size = models.PositiveIntegerField(default=0)
+    size = models.PositiveIntegerField(default=0, help_text="Plaintext size in bytes")
+    stored_size = models.PositiveBigIntegerField(default=0, help_text="Bytes at rest (compressed + encrypted)")
+    sha256 = models.CharField(max_length=64, blank=True, default="", help_text="Plaintext hash (integrity + ETag)")
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
     data = models.BinaryField()
     uploaded_by = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
@@ -32,6 +38,27 @@ class StoredFile(TimeStamped):
 
     def __str__(self):
         return self.name
+
+
+class FileVariant(models.Model):
+    """A smaller rendition of an image (thumb / medium), encrypted like its parent."""
+
+    file = models.ForeignKey(StoredFile, on_delete=models.CASCADE, related_name="variants")
+    label = models.CharField(max_length=12)
+    content_type = models.CharField(max_length=120, default="image/webp")
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    size = models.PositiveIntegerField(default=0)
+    stored_size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default="")
+    data = models.BinaryField()
+
+    class Meta:
+        db_table = "stored_file_variants"
+        constraints = [models.UniqueConstraint(fields=["file", "label"], name="uniq_file_variant")]
+
+    def __str__(self):
+        return f"{self.file_id}:{self.label}"
 
 
 # ─────────────────────────── Users & roles ───────────────────────────

@@ -104,8 +104,28 @@ DATABASES = {
         "HOST": env("DB_HOST", "127.0.0.1"),
         "PORT": env("DB_PORT", "5432"),
         "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60),
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {
+            "connect_timeout": env_int("DB_CONNECT_TIMEOUT", 5),
+            # A runaway query can't hold a connection (and a worker) forever. Set for the web container only
+            # (docker-compose.prod.yml); 0 = off, so migrations, backups and files_migrate are never cut short.
+            **({"options": f"-c statement_timeout={env_int('DB_STATEMENT_TIMEOUT_MS', 0)}"}
+               if env_int("DB_STATEMENT_TIMEOUT_MS", 0) else {}),
+        },
     }
 }
+# Connection pooling (psycopg 3 pool, per process). production.py turns it on for the web server, sized to the
+# worker count (config/sizing.py); CONN_MAX_AGE must be 0 when pooling.
+if env_bool("DB_POOL", False):
+    from config import sizing  # noqa: E402
+
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+    DATABASES["default"]["OPTIONS"]["pool"] = {
+        "min_size": env_int("DB_POOL_MIN", 1),
+        "max_size": env_int("DB_POOL_MAX", sizing.db_pool_max()),
+        "timeout": env_int("DB_POOL_TIMEOUT", 10),
+        "max_idle": 300,
+    }
 
 AUTH_USER_MODEL = "hub.User"
 AUTHENTICATION_BACKENDS = ["hub.auth_backend.IdentifierBackend"]
@@ -122,7 +142,10 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-DATA_UPLOAD_MAX_MEMORY_SIZE = 60 * 1024 * 1024
+# Non-file request bodies (JSON, form fields). Uploaded files don't count here; they are limited per endpoint
+# (15 MB images, 10 MB attachments) and by Caddy's request_body limits.
+DATA_UPLOAD_MAX_MEMORY_SIZE = env_int("DATA_UPLOAD_MAX_MEMORY_SIZE", 10 * 1024 * 1024)
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 2000
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 # ── API ────────────────────────────────────────────────
@@ -142,7 +165,14 @@ REST_FRAMEWORK = {
         "lead": env("THROTTLE_LEAD", "10/min"),
         "booking": env("THROTTLE_BOOKING", "20/min"),
         "crash": env("THROTTLE_CRASH", "10/min"),  # browser crash reports
+        "track": env("THROTTLE_TRACK", "60/min"),      # page-view beacons
+        "refresh": env("THROTTLE_REFRESH", "30/min"),  # token refresh
+        "pdf": env("THROTTLE_PDF", "20/min"),          # generated PDFs (CPU heavy)
+        "share": env("THROTTLE_SHARE", "30/min"),      # shared ticket links (token guessing)
     },
+    # How many reverse proxies append to X-Forwarded-For (Caddy = 1). DRF throttles and hub.services.net.client_ip
+    # both take the address that many entries from the right, so a client can't spoof its IP with the header.
+    "NUM_PROXIES": env_int("NUM_PROXIES", 1) if env_bool("USE_X_FORWARDED_FOR", False) else None,
     "EXCEPTION_HANDLER": "hub.views.common.exception_handler",
 }
 SIMPLE_JWT = {
@@ -174,6 +204,7 @@ CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:5173")
 USE_X_FORWARDED_FOR = env_bool("USE_X_FORWARDED_FOR", False)
 if env_bool("USE_X_FORWARDED_PROTO", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"  # same as production, so tests see it
 
 # ── Email ──────────────────────────────────────────────
 # Resend (https://resend.com): set RESEND_API_KEY and every email goes out through its HTTPS API.
@@ -223,10 +254,18 @@ BOOKING_MAX_HOURS = env_int("BOOKING_MAX_HOURS", 6)
 BOOKING_MAX_DAYS_AHEAD = env_int("BOOKING_MAX_DAYS_AHEAD", 30)
 LOYALTY_POINTS_PER_HOUR = env_int("LOYALTY_POINTS_PER_HOUR", 100)
 OTP_TTL_MINUTES = env_int("OTP_TTL_MINUTES", 10)
+# At most this many codes are emailed to one address per hour (stops inbox flooding and email-quota burning
+# from many IPs; the per-IP "otp" throttle can't see that).
+OTP_PER_TARGET_HOUR = env_int("OTP_PER_TARGET_HOUR", 6)
 
 # ── Encryption & backups ───────────────────────────────
-# Uploaded files are encrypted at rest inside the database with this key.
+# Uploaded files are compressed + encrypted at rest (AES-256-GCM) inside the database with this key.
+# Rotation: move the old key into FILE_ENCRYPTION_KEYS_OLD (comma separated, still readable), put a new key here,
+# then run `manage.py files_migrate --apply --rotate`. Generate a key: python -c "import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
 FILE_ENCRYPTION_KEY = env("FILE_ENCRYPTION_KEY", "")
+FILE_ENCRYPTION_KEYS_OLD = env("FILE_ENCRYPTION_KEYS_OLD", "")
+# Decrypted hot public images kept in each web process (MB).
+FILE_LRU_MB = env_int("FILE_LRU_MB", 32)
 # Backup files are encrypted with this passphrase. Keep it safe: without it a backup cannot be restored.
 BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", "")
 BACKUP_DIR = BASE_DIR / "backups"
@@ -248,8 +287,16 @@ CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", False)
 CELERY_TASK_EAGER_PROPAGATES = False
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ACKS_LATE = True
-CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1      # with acks_late: one task at a time per child, fair under load
+CELERY_TASK_SOFT_TIME_LIMIT = 270          # task gets SoftTimeLimitExceeded first, then is killed at 300 s
 CELERY_TASK_TIME_LIMIT = 300
+from config import sizing as _sizing  # noqa: E402
+
+CELERY_WORKER_CONCURRENCY = _sizing.celery_concurrency()  # CPUs, capped by RAM (CELERY_CONCURRENCY overrides)
+CELERY_WORKER_MAX_TASKS_PER_CHILD = env_int("CELERY_MAX_TASKS_PER_CHILD", 200)        # recycle children (leaks)
+CELERY_WORKER_MAX_MEMORY_PER_CHILD = env_int("CELERY_MAX_MEMORY_PER_CHILD_KB", 400_000)  # KB; recycle when bigger
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 3600}
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_RESULT_EXPIRES = 3600
 CELERY_BEAT_SCHEDULE = {
     "monthly-backup": {"task": "hub.tasks.monthly_backup_task", "schedule": crontab(minute=15, hour=3, day_of_month=1)},
@@ -271,7 +318,8 @@ CELERY_BEAT_SCHEDULE = {
 CACHE_URL = env("CACHE_URL", "")
 CACHES = {
     "default": (
-        {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_URL}
+        {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_URL, "KEY_PREFIX": "dqd",
+         "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2}}
         if CACHE_URL
         else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
     )

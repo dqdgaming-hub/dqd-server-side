@@ -1,7 +1,8 @@
 """Encrypted backups (.dqdbak) and restore.
 
 Format: b"DQDBAK2\n" + Fernet(zip{manifest.json, data.json}).
-- full  : every table (uploaded files included — they're in the database).
+- full  : every table (uploaded files and their image variants included — they're in the database, kept in their
+          compressed + encrypted DQE1 form, so a restore needs the same FILE_ENCRYPTION_KEY, or it in FILE_ENCRYPTION_KEYS_OLD).
 - range : reference data (users, catalogue, files) + activity rows created inside [from, to].
 Restoring a full backup replaces all data; restoring a range backup merges (upsert by id).
 """
@@ -21,7 +22,7 @@ from hub.services.crypto import InvalidToken, backup_fernet
 MAGIC = b"DQDBAK2\n"
 VERSION = 2
 
-REFERENCE = [m.StoredFile, m.User, m.GameCategory, m.Game, m.GameHourRate, m.Screen, m.Event, m.ComboPack, m.HappyHour,
+REFERENCE = [m.StoredFile, m.FileVariant, m.User, m.GameCategory, m.Game, m.GameHourRate, m.Screen, m.Event, m.ComboPack, m.HappyHour,
              m.SiteSetting, m.MenuItem, m.LiveStation, m.FirewallRule]
 ACTIVITY = [m.Booking, m.BookingPlayer, m.LoyaltyTransaction, m.Visitor, m.GuestLead, m.ActivityLog, m.FinanceEntry,
             m.BirthdayWish, m.Feedback, m.LiveStatusEvent]
@@ -37,6 +38,8 @@ def _qs(model, start=None, end=None):
     qs = model.objects.all().order_by("pk")
     if model is m.StoredFile:
         qs = qs.exclude(kind="backup")  # never nest old backups inside new ones
+    if model is m.FileVariant:
+        qs = qs.exclude(file__kind="backup")
     if start and model in ACTIVITY:
         field = RANGE_FIELD.get(model, "created_at")
         qs = qs.filter(**{f"{field}__gte": start, f"{field}__lt": end})
