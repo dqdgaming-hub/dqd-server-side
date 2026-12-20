@@ -363,6 +363,24 @@ class CustomerViewSet(viewsets.ModelViewSet):
     def list(self, request, *args, **kwargs):
         return paginate(request, self.get_queryset(), s.AdminUserSerializer)
 
+    @action(detail=False, methods=["get"], url_path="export")
+    def export(self, request):
+        """Download every contact as one CSV (streamed, UTF-8 with BOM for Excel): registered players, then people
+        without an account from WhatsApp requests, guest bookings, booking players and Google sign-ins.
+        Staff accounts are included only for the super admin."""
+        from django.http import StreamingHttpResponse
+
+        from hub.services import contacts
+
+        rows, n_accounts, n_guests = contacts.export(staff_too=request.user.is_super_admin)
+        log(request, "contacts_exported", "users", "contacts.csv", accounts=n_accounts, guests=n_guests,
+            staff_included=request.user.is_super_admin)
+        resp = StreamingHttpResponse(rows, content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="dqd-contacts-{timezone.localdate():%Y-%m-%d}.csv"'
+        resp["Cache-Control"] = "no-store"
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp
+
     @action(detail=True, methods=["get"])
     def profile(self, request, pk=None):
         """Everything about one customer: details, stats, bookings, points, their activity, staff actions, sign-ins, devices."""
@@ -897,26 +915,112 @@ def loyalty_whatsapp(request, pk):
 
 
 # ───────────────────────── leads, visitors, logs ─────────────────────────
+# Lead stage → stored fields. "converted" only happens through lead_confirm (it needs a booking).
+LEAD_STAGE_FILTER = {
+    "new": Q(status="pending", contacted=False),
+    "contacted": Q(status="pending", contacted=True),
+    "converted": Q(status="confirmed"),
+    "lost": Q(status="rejected"),
+}
+
+
 @api_view(["GET"])
 @permission_classes([feature("leads")])
 def leads(request):
-    qs = m.GuestLead.objects.select_related("booking")
-    if request.query_params.get("status"):
-        qs = qs.filter(status=request.query_params["status"])
-    if request.query_params.get("q"):
-        q = request.query_params["q"]
-        qs = qs.filter(Q(phone__icontains=q) | Q(email__icontains=q) | Q(item_title__icontains=q) | Q(ip__icontains=q))
-    return paginate(request, qs, s.GuestLeadSerializer)
+    """WhatsApp booking requests, newest first. ?stage=new|contacted|converted|lost, ?q= name, phone, email, item or ref (L12)."""
+    qs = m.GuestLead.objects.select_related("booking", "user", "handled_by")
+    p = request.query_params
+    stage = p.get("stage") or {"pending": "new", "confirmed": "converted", "rejected": "lost"}.get(p.get("status") or "")
+    if stage in LEAD_STAGE_FILTER:
+        qs = qs.filter(LEAD_STAGE_FILTER[stage])
+    q = (p.get("q") or "").strip()
+    if q:
+        cond = (Q(name__icontains=q) | Q(phone__icontains=q) | Q(email__icontains=q) | Q(browser_email__icontains=q)
+                | Q(item_title__icontains=q) | Q(notes__icontains=q) | Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
+        digits = "".join(ch for ch in q if ch.isdigit())
+        if len(digits) >= 4:
+            cond |= Q(phone__contains=digits)
+        if q[:1] in "lL" and q[1:].isdigit():
+            cond |= Q(id=int(q[1:]))
+        qs = qs.filter(cond)
+    data = paginate(request, qs, s.GuestLeadSerializer).data
+    data["counts"] = {k: m.GuestLead.objects.filter(v).count() for k, v in LEAD_STAGE_FILTER.items()}
+    return Response(data)
+
+
+def _set_lead_stage(request, lead, stage):
+    """Move a lead to new / contacted / lost and log it (from → to). Converting needs lead_confirm."""
+    before = lead.stage
+    if stage == before:
+        return
+    if before == "converted":
+        raise ValidationError({"stage": "This request is already a booking. Cancel the booking instead."})
+    if stage == "new":
+        lead.status, lead.contacted = "pending", False
+    elif stage == "contacted":
+        lead.status, lead.contacted = "pending", True
+    elif stage == "lost":
+        lead.status = "rejected"
+    else:
+        raise ValidationError({"stage": "Choose new, contacted or lost. Use “Convert to booking” to make a booking."})
+    lead.handled_by = request.user
+    lead.save(update_fields=["status", "contacted", "handled_by", "updated_at"])
+    log(request, "lead_status_changed", "lead", f"L{lead.id}", lead=str(lead.uid), before=before, after=stage)
 
 
 @api_view(["POST"])
 @permission_classes([feature("leads")])
 def lead_contacted(request, pk):
+    """Older toggle kept for compatibility: new ⇄ contacted."""
     lead = get_object_or_404(m.GuestLead, uid=pk)
-    lead.contacted = not lead.contacted
-    lead.save(update_fields=["contacted"])
-    log(request, "lead_marked", "lead", lead.phone, contacted=lead.contacted)
+    _set_lead_stage(request, lead, "new" if lead.stage == "contacted" else "contacted")
     return Response(s.GuestLeadSerializer(lead).data)
+
+
+@api_view(["PATCH"])
+@permission_classes([feature("leads")])
+def lead_update(request, pk):
+    """Change a lead's stage (new / contacted / lost), its staff notes or the name staff know them by."""
+    lead = get_object_or_404(m.GuestLead.objects.select_related("booking", "user"), uid=pk)
+    d = request.data
+    if "notes" in d:
+        notes = str(d.get("notes") or "").strip()
+        if len(notes) > 2000:
+            raise ValidationError({"notes": "Keep notes under 2,000 characters."})
+        if notes != lead.notes:
+            lead.notes = notes
+            lead.save(update_fields=["notes", "updated_at"])
+            log(request, "lead_note_updated", "lead", f"L{lead.id}", lead=str(lead.uid), length=len(notes))
+    if "name" in d:
+        name = " ".join(str(d.get("name") or "").split())[:120]
+        if name != lead.name:
+            lead.name = name
+            lead.save(update_fields=["name", "updated_at"])
+            log(request, "lead_updated", "lead", f"L{lead.id}", lead=str(lead.uid), fields=["name"])
+    if d.get("stage"):
+        _set_lead_stage(request, lead, d["stage"])
+    return Response(s.GuestLeadSerializer(lead).data)
+
+
+@api_view(["POST"])
+@permission_classes([feature("leads")])
+def lead_whatsapp(request, pk):
+    """One-tap WhatsApp reply: builds the message from a template and marks a new lead as contacted."""
+    from hub.services import leads as lead_service
+    from hub.services.phone import whatsapp_links
+
+    lead = get_object_or_404(m.GuestLead.objects.select_related("user", "booking"), uid=pk)
+    phone = lead_service.reply_phone(lead)
+    if not phone:
+        raise ValidationError({"phone": "This request has no mobile number. Reply by email or call instead."})
+    template = request.data.get("template") or "received"
+    if template not in lead_service.TEMPLATES:
+        raise ValidationError({"template": "Unknown message template."})
+    text = lead_service.message(lead, template)
+    log(request, "lead_whatsapp_reply", "lead", f"L{lead.id}", lead=str(lead.uid), template=template)
+    if lead.stage == "new":
+        _set_lead_stage(request, lead, "contacted")
+    return Response({**whatsapp_links(text, phone), "message": text, "lead": s.GuestLeadSerializer(lead).data})
 
 
 @api_view(["GET"])
@@ -1536,17 +1640,20 @@ def site_settings(request):
 @api_view(["POST"])
 @permission_classes([feature("leads")])
 def lead_confirm(request, pk):
-    """Turn a WhatsApp request into a real booking once it's confirmed in the chat."""
-    lead = get_object_or_404(m.GuestLead, uid=pk)
+    """Convert a WhatsApp request into a real booking once it's agreed in the chat (pre-filled from the lead)."""
+    lead = get_object_or_404(m.GuestLead.objects.select_related("user"), uid=pk)
     if lead.status == "confirmed":
-        raise ValidationError({"detail": "Already confirmed."})
+        raise ValidationError({"detail": "Already converted to a booking."})
     d = request.data
     item = get_item(lead.kind, lead.item_id, include_suspended=True)
     try:
         hours = max(1, int(d.get("hours") or 1))
+    except (TypeError, ValueError):
+        raise ValidationError({"hours": "Enter the number of hours, e.g. 2."})
+    try:
         players = max(1, int(d.get("players") or lead.players or 1))
     except (TypeError, ValueError):
-        raise ValidationError({"hours": "Enter numbers for hours and players."})
+        raise ValidationError({"players": "Enter the number of people, e.g. 4."})
     day = parse_date(d.get("date"), "date") or lead.date
     time_str = (d.get("time") or lead.time or "")[:5]
     try:
@@ -1555,8 +1662,10 @@ def lead_confirm(request, pk):
         raise ValidationError({"time": "Enter the start time as HH:MM."})
     email = (d.get("email") or lead.email or lead.browser_email or "").strip()[:254]
     phone = normalize_phone(d.get("phone") or lead.phone)
-    guest = {"name": (d.get("name") or "").strip()[:120] or "WhatsApp guest", "phone": phone, "email": email}
-    user = points.match_user(phone, email)
+    name = (d.get("name") or lead.name or "").strip()[:120]
+    guest = {"name": name or "WhatsApp guest", "phone": phone, "email": email}
+    # Signed-in requests go straight to that account; otherwise match a registered player by mobile or email.
+    user = lead.user if lead.user_id and lead.user.role == "user" and lead.user.status == "active" else points.match_user(phone, email)
     b = create_booking(kind=lead.kind, item=item, day=day, start=start, hours=hours, players=players,
                        player_list=[{"name": user.full_name if user else guest["name"]}], user=user,
                        guest={} if user else guest, source="whatsapp", created_by=request.user,
@@ -1565,19 +1674,22 @@ def lead_confirm(request, pk):
     b.updated_by = request.user
     b.save(update_fields=["status", "approved_by", "approved_at", "updated_by"])
     notify.booking_approved(b)
+    before = lead.stage
     lead.status, lead.booking, lead.handled_by, lead.contacted = "confirmed", b, request.user, True
-    lead.save(update_fields=["status", "booking", "handled_by", "contacted"])
+    if name and not lead.name:
+        lead.name = name
+    lead.save(update_fields=["status", "booking", "handled_by", "contacted", "name", "updated_at"])
     log(request, "whatsapp_booking_confirmed", "booking", b.code, lead=str(lead.uid), customer=b.customer_name)
+    log(request, "lead_status_changed", "lead", f"L{lead.id}", lead=str(lead.uid), before=before, after="converted", booking=b.code)
     return Response({"lead": s.GuestLeadSerializer(lead).data, "booking": s.BookingSerializer(b).data}, status=201)
 
 
 @api_view(["POST"])
 @permission_classes([feature("leads")])
 def lead_reject(request, pk):
+    """Mark as lost (not going ahead)."""
     lead = get_object_or_404(m.GuestLead, uid=pk)
-    lead.status, lead.handled_by = "rejected", request.user
-    lead.save(update_fields=["status", "handled_by"])
-    log(request, "whatsapp_booking_rejected", "lead", lead.phone or lead.email, lead=lead.id)
+    _set_lead_stage(request, lead, "lost")
     return Response(s.GuestLeadSerializer(lead).data)
 
 
@@ -1737,14 +1849,13 @@ def person_profile(u):
     by_status = {row["status"]: row["n"] for row in bookings.values("status").annotate(n=Count("id"))}
     paid = bookings.filter(status__in=["approved", "checked_in", "completed"])
     last_visit = bookings.exclude(checked_in_at=None).order_by("-checked_in_at").values_list("checked_in_at", flat=True).first()
-    leads = m.GuestLead.objects.none()
+    cond = Q(user=u)
     if u.phone or u.email:
-        cond = Q()
         if u.phone:
             cond |= Q(phone__endswith=u.phone[-10:])
         if u.email:
-            cond |= Q(email__iexact=u.email)
-        leads = m.GuestLead.objects.filter(cond)
+            cond |= Q(email__iexact=u.email) | Q(browser_email__iexact=u.email)
+    leads = m.GuestLead.objects.filter(cond)
     targets = [t for t in {str(u), u.email or "", u.phone or "", str(u.id)} if t]
     sess = list(u.login_sessions.all()[:25])
     return {

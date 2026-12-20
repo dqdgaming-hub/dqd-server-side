@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { ArrowRight, CalendarPlus, Check, Gift, LayoutDashboard, MessageCircle, PartyPopper, PhoneCall, Ticket } from "lucide-react";
+import { ArrowRight, CalendarPlus, Check, Copy, Gift, LayoutDashboard, MessageCircle, PartyPopper, PhoneCall, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { Skeleton } from "../../components/ui";
@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
 import { clean, fmtDate, fmtTime, inr } from "../../lib/format";
+import { isMobileDevice, lastWhatsAppRequest, prettyPhone } from "../../lib/phone";
 import { useSeo } from "../../lib/seo";
 
 /**
@@ -102,17 +103,46 @@ export function BookingConfirmedPage() {
 
 export function BookingRequestedPage() {
   const { state } = useLocation();
+  const { user } = useAuth() || {};
+  const { site } = useSite() || {};
+  const venueWa = String(site?.whatsapp || CONTACT.whatsapp).replace(/\D/g, "");
+  const req = state?.whatsapp_url || state?.url ? state : lastWhatsAppRequest();
+  const url = req?.whatsapp_url || req?.url;
+  const mobile = isMobileDevice();
+  const [copied, setCopied] = useState(false);
   useSeo({ title: "Booking request sent", noindex: true });
+  const sum = req?.summary;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(req.message); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { /* no clipboard */ }
+  };
   return (
-    <Done icon={MessageCircle} tone="#25D366" title="Almost there!">
-      <p className="muted" style={{ margin: "10px auto 20px", maxWidth: 440 }}>
-        {state?.item ? <>Your request for <b>{clean(state.item)}</b> is ready in WhatsApp. </> : "Your booking request is ready in WhatsApp. "}
+    <Done icon={MessageCircle} tone="var(--success)" title="Almost there!">
+      <p className="muted" style={{ margin: "10px auto 16px", maxWidth: 440 }}>
+        {req?.item ? <>Your request for <b>{clean(req.item)}</b> is ready in WhatsApp. </> : "Your booking request is ready in WhatsApp. "}
         Just press send. Our team will reply to confirm your slot.
       </p>
+      {sum && (
+        <div className="card" style={{ margin: "0 auto 18px", padding: 14, maxWidth: 400, textAlign: "left", background: "var(--surface-2)" }}>
+          <div className="row between" style={{ gap: 8 }}><b>{clean(req.item || sum.item)}</b>{req.ref && <span className="pill mono">Ref {req.ref}</span>}</div>
+          <div className="hint">{fmtDate(sum.date, { weekday: "short", day: "numeric", month: "short" })} · {fmtTime(sum.time)} · {sum.players} {sum.players === 1 ? "person" : "people"}</div>
+        </div>
+      )}
       <div className="row done-actions" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-        {state?.url && <a className="btn whatsapp lg" href={state.url} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} /> Open WhatsApp again</a>}
-        <Link to="/signup" className="btn lg">Create an account for e-tickets & points</Link>
+        {url && <a className="btn whatsapp lg" href={url} target={mobile ? undefined : "_blank"} rel="noopener noreferrer"><MessageCircle size={18} /> {mobile ? "Open WhatsApp" : "Open WhatsApp again"}</a>}
+        {!user && <Link to="/signup" className="btn lg">Create an account for e-tickets & points</Link>}
       </div>
+      {url && (
+        <div className="stack" style={{ gap: 8, marginTop: 18, alignItems: "center" }}>
+          <span className="hint">WhatsApp didn't open?</span>
+          <div className="row done-actions" style={{ justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
+            {mobile
+              ? req.whatsapp_app_url && <a className="btn" href={req.whatsapp_app_url}>Open in the WhatsApp app</a>
+              : req.whatsapp_web_url && <a className="btn" href={req.whatsapp_web_url} target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a>}
+            {req.message && <button type="button" className="btn" onClick={copy}>{copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy the message"}</button>}
+          </div>
+          {req.message && <span className="hint" aria-live="polite">{copied ? `Now paste it in a chat with ${prettyPhone(venueWa)}.` : `You can also send it yourself to ${prettyPhone(venueWa)}.`}</span>}
+        </div>
+      )}
       <CallUs />
     </Done>
   );

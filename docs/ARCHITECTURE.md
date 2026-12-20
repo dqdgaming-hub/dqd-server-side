@@ -45,6 +45,10 @@ frontend/
 4. **Bookings:** `services/booking.create_booking` → status pending/approved → emails through Celery → QR ticket
    (`services/tickets`) → scanner check-in → completed (staff, or automatically 30 min after end) → loyalty points awarded.
    Guests without accounts use "Book on WhatsApp" (`GuestLead`), which staff confirm into a booking.
+   A lead's stage (new / contacted / converted / lost) is derived from `status` + `contacted`; reply templates live in
+   `services/leads.py`. The email's source (typed / Google One Tap / account) is stored in `email_source`.
+   Customers → "Download CSV" (`/api/admin/customers/export`, `services/contacts.py`) streams accounts plus
+   de-duplicated guest contacts in one file.
 5. **Live café:** stations change by booking schedule (`live_sync_task`) or staff action. Changes go out over the WebSocket.
 6. **Logs:** views call `services.logs.log()`. `ActivityLogMiddleware` records failed requests and unlogged changes.
    `/api/track/visit` logs page views and `/api/track/error` logs browser errors. The admin filters by staff, players, visitors or system.

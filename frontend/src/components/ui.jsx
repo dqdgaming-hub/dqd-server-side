@@ -98,7 +98,7 @@ export function Field({ label, info, error, hint, children, className = "", requ
 /** Bubbly button with a built-in loader: pass `loading` while a request runs. */
 export function Button({ loading, children, className = "", ...rest }) {
   return (
-    <button className={`btn ${className}`} disabled={loading || rest.disabled} aria-busy={loading ? "true" : undefined} {...rest}>
+    <button className={`btn ${className}`} {...rest} disabled={!!(loading || rest.disabled)} aria-busy={loading ? "true" : undefined}>
       <AnimatePresence initial={false}>
         {loading && (
           <motion.span key="sp" className="btn-spinner" initial={{ width: 0, opacity: 0, marginRight: -8 }} animate={{ width: 16, opacity: 1, marginRight: 0 }} exit={{ width: 0, opacity: 0, marginRight: -8 }} />

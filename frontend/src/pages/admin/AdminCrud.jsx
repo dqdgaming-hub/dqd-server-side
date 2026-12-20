@@ -1,8 +1,8 @@
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Ban, CheckCircle2, Crown, Gauge, KeyRound, Lock, Pencil, Plus, Radio, Search, ShieldCheck, ShieldMinus, ShieldPlus, Snowflake, Trash2, Unlock, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, CheckCircle2, Crown, Download, Gauge, KeyRound, Lock, Pencil, Plus, Radio, Search, ShieldCheck, ShieldMinus, ShieldPlus, Snowflake, Trash2, Unlock, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, Button, Empty, Field, ImagePicker, ItemArt, LucideIcon, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, download } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
 import { clean, DAYS, fmtDate, fmtDateTime, fmtMinutes, fmtTime, inr } from "../../lib/format";
@@ -526,7 +526,16 @@ export function AdminCustomers() {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const people = usePeopleActions("/admin/customers", load, "customer");
+  const [exporting, setExporting] = useState(false);
   useSeo({ title: "Customers", noindex: true });
+  // One CSV: every registered player plus guests without an account (WhatsApp requests, guest bookings, players, Google sign-ins).
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const name = await download("/admin/customers/export", "dqd-contacts.csv");
+      toast.ok(`Downloaded ${name}`);
+    } catch (e) { toast.error(e.message || "Couldn't build the file. Try again."); } finally { setExporting(false); }
+  };
   const open = (u) => { setForm(u ? { first_name: u.first_name, last_name: u.last_name, email: u.email || "", phone: u.phone || "", gender: u.gender || "", dob: u.dob || "" } : { first_name: "", last_name: "", email: "", phone: "", dob: "" }); setEdit(u || "new"); };
   const save = async () => {
     setBusy(true);
@@ -547,7 +556,10 @@ export function AdminCustomers() {
       <div className="toolbar">
         <div className="input-wrap toolbar-search"><Search size={17} /><input className="input" placeholder="Search name, email, mobile" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Segmented value={status} onChange={setStatus} options={[{ value: "", label: "All" }, { value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }]} layoutId="custst" />
-        <button className="btn primary toolbar-end" onClick={() => open(null)}><Plus size={16} /> Add customer</button>
+        <div className="row wrap toolbar-end" style={{ gap: 8 }}>
+          <Button loading={exporting} onClick={exportCsv} title="Every registered player and every guest contact, one row per person"><Download size={16} /> Download CSV</Button>
+          <button className="btn primary" onClick={() => open(null)}><Plus size={16} /> Add customer</button>
+        </div>
       </div>
       {!rows ? <SkeletonTable rows={6} cols={5} /> : !rows.length ? <Empty icon="Users" title="No customers found" /> : (
         <PeopleTable rows={rows} onView={(u) => setView(u.id)} onEdit={open} onToggle={(u) => people.act(u, "toggle")} onUnlock={(u) => people.act(u, "unlock")} onDelete={people.remove}
