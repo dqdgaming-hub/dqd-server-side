@@ -2,9 +2,12 @@
  * trend badges, ranked lists and the view-count panels. Colours come from the theme tokens only. */
 import { motion } from "framer-motion";
 import { CalendarDays, Eye, Gamepad2, MousePointerClick, TrendingDown, TrendingUp, Trophy } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Stat } from "../../components/DashShell";
+import { Empty, Segmented, Skeleton } from "../../components/ui";
+import { api } from "../../lib/api";
 import { clean, fmtDate } from "../../lib/format";
 import { Panel, tooltipStyle } from "./AdminCore";
 
@@ -121,5 +124,23 @@ export function ViewCounts({ v }) {
         </Panel>
       </div>
     </>
+  );
+}
+
+/** Page views per path and opens per game / event (daily counters, counted only after cookie consent). */
+export function ViewCountsSection() {
+  const [days, setDays] = useState(30);
+  const [v, setV] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => api.get("/admin/view-counts", { silent: true, params: { days } }).then((r) => { setV(r.data); setFailed(false); }).catch(() => setFailed(true)), [days]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <section className="stack" style={{ gap: 12 }} aria-label="Page and item views">
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <h2 style={{ fontSize: 20 }}>Page, game & event views</h2>
+        <Segmented value={days} onChange={setDays} layoutId="vc-days" options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />
+      </div>
+      {v ? <ViewCounts v={v} /> : failed ? <Empty icon="Inbox" title="Couldn't load view counts" action={<button className="btn" onClick={load}>Try again</button>} /> : <Skeleton h={260} />}
+    </section>
   );
 }

@@ -13,7 +13,7 @@ import Select from "../../components/Select";
 import { WhatsAppOption, whatsAppTab } from "../../components/WhatsAppSend";
 import { Panel, tooltipStyle } from "./AdminCore";
 import { DeviceIcon, deviceText } from "./PersonDetail";
-import { ViewCounts } from "./Insights";
+import { ViewCountsSection } from "./Insights";
 
 const ROLE = { user: "Player", admin: "Staff", super_admin: "Super Admin" };
 const waLink = (phone, text) => `https://wa.me/${String(phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
@@ -163,24 +163,6 @@ function VisitorDetail({ v }) {
 }
 
 /** Who visited the website: live counts, a 14-day chart and every browser with IP, device, pages and email (when known). */
-/** Page views per path and opens per game / event (daily counters, counted only after cookie consent). */
-function ViewCountsSection() {
-  const [days, setDays] = useState(30);
-  const [v, setV] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(() => api.get("/admin/view-counts", { silent: true, params: { days } }).then((r) => { setV(r.data); setFailed(false); }).catch(() => setFailed(true)), [days]);
-  useEffect(() => { load(); }, [load]);
-  return (
-    <section className="stack" style={{ gap: 12 }} aria-label="Page and item views">
-      <div className="row between wrap" style={{ gap: 8 }}>
-        <h2 style={{ fontSize: 20 }}>Page, game & event views</h2>
-        <Segmented value={days} onChange={setDays} layoutId="vc-days" options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />
-      </div>
-      {v ? <ViewCounts v={v} /> : failed ? <Empty icon="Inbox" title="Couldn't load view counts" action={<button className="btn" onClick={load}>Try again</button>} /> : <Skeleton h={260} />}
-    </section>
-  );
-}
-
 export function AdminVisitors() {
   useSeo({ title: "Website visitors", noindex: true });
   const [q, setQ] = useState("");

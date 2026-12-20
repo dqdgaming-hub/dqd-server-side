@@ -1,6 +1,6 @@
 import { Activity, CalendarCheck, Coins, Laptop, MessageSquare, Monitor, ShieldCheck, Smartphone, Tablet, User } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Avatar, Empty, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Avatar, Empty, Expandable, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
 import { api } from "../../lib/api";
 import { fmtDate, fmtDateTime, inr, KIND_LABEL, timeAgo } from "../../lib/format";
 
@@ -93,7 +93,7 @@ export default function PersonDetail({ id, onClose }) {
               )}
               {d.feedback.length > 0 && (
                 <div><div className="eyebrow" style={{ marginBottom: 8 }}><MessageSquare size={12} style={{ verticalAlign: -2 }} /> Feedback</div>
-                  <div className="stack" style={{ gap: 6 }}>{d.feedback.map((f) => <div key={f.id} className="pd-line"><b>{f.rating ? "★".repeat(f.rating) : "—"}</b><span className="muted" style={{ flex: 1 }}>{f.message || "No message"}</span><span className="hint">{fmtDate(f.created_at)}</span></div>)}</div>
+                  <div className="stack" style={{ gap: 6 }}>{d.feedback.map((f) => <div key={f.id} className="pd-line"><b>{f.rating ? "★".repeat(f.rating) : "—"}</b><span className="muted" style={{ flex: 1, minWidth: 0 }}>{f.message ? <Expandable height={44} title="Feedback">{f.message}</Expandable> : "No message"}</span><span className="hint">{fmtDate(f.created_at)}</span></div>)}</div>
                 </div>
               )}
             </div>

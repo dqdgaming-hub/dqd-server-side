@@ -63,9 +63,9 @@ firewall see (`hub/services/net.py`).
 
 ## 6. Open items
 
-- **Dependency advisories** (`pip-audit`, 2026-12-20): Django 6.0.6, djangorestframework 3.17.1, cryptography
-  48.0.0 and autobahn 26.7.1 have published advisories. The fixes are minor-version upgrades, so they were not
-  applied automatically: upgrade, run the full test suite, then deploy.
+- **Dependencies** (`pip-audit` and `npm audit`, 2026-12-20): Django 6.0.11, djangorestframework 3.18.2,
+  cryptography 50.0.0, autobahn ≥ 26.10.1 and cross-spawn 7.1.2 clear every published advisory. Re-run both audits
+  before each release. `pip` inside the build image has advisories of its own (build-time only).
 - `caddy validate` has not been run on the new Caddyfile (Caddy isn't installed on the dev machine). Run it on the
   server before reloading (DEPLOYMENT.md → Scaling, security and file storage).
 - Google One Tap and "Continue with Google" appear only when `GOOGLE_CLIENT_ID` is set in `.env.production`

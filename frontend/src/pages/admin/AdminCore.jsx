@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import BookingFlow from "../../booking/BookingFlow";
 import { Stat } from "../../components/DashShell";
-import { Avatar, Button, Empty, Field, Info, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
+import { Avatar, Button, Empty, Expandable, Field, Info, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
@@ -385,7 +385,7 @@ export function BookingDetail({ code, onClose, onChanged }) {
             ))}
           </div>
           {b.player_list?.length > 0 && <div><div className="label">Players</div><div className="row wrap" style={{ gap: 6, marginTop: 6 }}>{b.player_list.map((p, i) => <span key={i} className="pill">{p.name}{p.phone ? ` · ${p.phone}` : ""}</span>)}</div></div>}
-          {b.notes && <div className="card" style={{ padding: 12, background: "var(--surface-2)" }}><div className="hint">Customer note</div>{b.notes}</div>}
+          {b.notes && <div className="card" style={{ padding: 12, background: "var(--surface-2)" }}><div className="hint">Customer note</div><Expandable height={90} title="Customer note" sheet={false}><div style={{ whiteSpace: "pre-line" }}>{b.notes}</div></Expandable></div>}
           {b.kind !== "event" && (
             <Field label="Screen / space" info="Only screens free at this time and big enough for the group are listed.">
               <Select className="select" value={b.screen || ""} onChange={(e) => patch({ screen: e.target.value || null })}>

@@ -1,6 +1,6 @@
 # DQD Gaming v2 — backend dependencies (Python 3.12+)
-Django==6.0.6
-djangorestframework==3.17.1
+Django==6.0.11
+djangorestframework==3.18.2
 djangorestframework_simplejwt==5.5.1
 django-cors-headers==4.9.0
 python-dotenv==1.2.2
@@ -9,7 +9,7 @@ tzdata==2026.2
 # Auth, security, files
 google-auth==2.53.0
 requests==2.34.2
-cryptography==48.0.0
+cryptography==50.0.0
 pillow==13.0.0
 pillow-heif==1.9.0
 qrcode==8.2
@@ -20,6 +20,7 @@ user-agents==2.2.0
 channels==4.3.2
 channels-redis==4.3.0
 daphne==4.2.3
+autobahn>=26.10.1             # via daphne; pinned up for CVE-2026-116579
 
 # Background jobs
 celery==5.5.3

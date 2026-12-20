@@ -16,7 +16,7 @@ import { bytes, fmtDate, fmtDateTime, fmtHour, fmtTime, inr, isoDate, timeAgo } 
 import { prettyPhone } from "../../lib/phone";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
-import { InfoText, Meter, TopList } from "./Insights";
+import { InfoText, Meter, TopList, ViewCountsSection } from "./Insights";
 import PersonDetail from "./PersonDetail";
 
 import Select, { Combobox } from "../../components/Select";
@@ -177,7 +177,7 @@ function LeadCard({ l, onOpen, onConvert, onSent, onAccount }) {
         <div className="hint">{l.date ? fmtDate(l.date, { weekday: "short", day: "numeric", month: "short" }) : "—"} · {l.time ? fmtTime(l.time) : "—"} · {l.players} {l.players === 1 ? "person" : "people"}</div>
       </div>
       <LeadContact l={l} onAccount={onAccount} />
-      {l.notes && <p className="lead-notes">{l.notes}</p>}
+      {l.notes && <Expandable height={66} title="Notes" className="lead-notes-box"><p className="lead-notes">{l.notes}</p></Expandable>}
       {l.booking && <span className="pill success" style={{ alignSelf: "flex-start" }}><CheckCircle2 size={13} /> Booking {l.booking}</span>}
       <div className="lead-actions">
         <ReplyLink l={l} onSent={onSent} />
@@ -762,7 +762,7 @@ function CrashDetail({ id, onClose, onChanged }) {
           {r.user_agent && <p className="hint" style={{ overflowWrap: "anywhere" }}>{r.user_agent}</p>}
           <div>
             <div className="row between" style={{ marginBottom: 6 }}><b style={{ fontSize: 14 }}>{r.source === "server" ? "Traceback" : "Stack trace"}</b><span className="hint">Trimmed and scrubbed of emails, numbers and secrets</span></div>
-            <pre className="traceback">{r.traceback || "No stack trace was sent."}</pre>
+            <Expandable height={260} title={r.source === "server" ? "Traceback" : "Stack trace"} sheet={false}><pre className="traceback">{r.traceback || "No stack trace was sent."}</pre></Expandable>
           </div>
         </div>
       )}
@@ -826,6 +826,7 @@ function CrashReports({ refreshKey }) {
 }
 
 export function AdminVitals() {
+  const { can } = useAuth();
   const [v, setV] = useState(null);
   const [pings, setPings] = useState([]);
   const [auto, setAuto] = useState(true);
@@ -897,6 +898,7 @@ export function AdminVitals() {
         </Panel>
       </div>
       {v?.system ? <ServerDetail s={v.system} /> : !v && <Skeleton h={260} />}
+      {can("visitors") && <ViewCountsSection />}
       <CrashReports refreshKey={v?.crashes?.open} />
     </div>
   );

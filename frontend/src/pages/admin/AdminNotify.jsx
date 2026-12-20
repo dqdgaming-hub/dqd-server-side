@@ -2,7 +2,7 @@ import { motion } from "framer-motion";
 import { AlertTriangle, BellRing, CheckCircle2, Filter, Mail, Megaphone, Paperclip, RotateCw, Search, Send, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Avatar, Button, Empty, Field, Modal, Segmented, Skeleton } from "../../components/ui";
+import { Avatar, Button, Empty, Expandable, Field, Modal, Segmented, Skeleton } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useToast } from "../../lib/context";
 import { bytes, fmtDateTime } from "../../lib/format";
@@ -201,7 +201,7 @@ export function AdminNotify() {
             <tbody>{history.map((b) => (
               <motion.tr key={b.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <td className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(b.created_at)}</td>
-                <td><b>{b.subject}</b><div className="hint" style={{ maxWidth: 360, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.message}</div>
+                <td><b>{b.subject}</b><div className="hint" style={{ maxWidth: 360 }}><Expandable height={40} title={b.subject || "Message"}><div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{b.message}</div></Expandable></div>
                   {b.attachment && <button className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => download(`/admin/broadcasts/${b.id}/attachment`, b.attachment.name)}><Paperclip size={13} /> {b.attachment.name}</button>}</td>
                 <td>{b.recipients}<div className="hint">{b.audience?.scope === "selected" ? "picked" : b.audience?.scope === "filtered" ? "filtered" : b.audience?.season ? "festival" : "all players"}</div></td>
                 <td>{(b.channels || []).map((c) => <span key={c} className="pill" style={{ marginRight: 4 }}>{c === "email" ? <Mail size={11} /> : <BellRing size={11} />} {c === "email" ? "Email" : "In-app"}</span>)}</td>
