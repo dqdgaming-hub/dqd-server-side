@@ -3,10 +3,14 @@ from user_agents import parse
 
 
 def client_ip(request):
+    """The visitor's IP. Behind Caddy, X-Forwarded-For is trusted only for the entries our own proxies appended:
+    we take the address NUM_PROXIES from the right (same rule as DRF's throttles), so a client sending a fake
+    X-Forwarded-For can't pick its own IP to dodge bans and rate limits."""
     if settings.USE_X_FORWARDED_FOR:
-        fwd = request.META.get("HTTP_X_FORWARDED_FOR", "")
+        fwd = [x.strip() for x in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if x.strip()]
         if fwd:
-            return fwd.split(",")[0].strip()
+            hops = settings.REST_FRAMEWORK.get("NUM_PROXIES") or 1
+            return fwd[-min(hops, len(fwd))]
     return request.META.get("REMOTE_ADDR") or None
 
 

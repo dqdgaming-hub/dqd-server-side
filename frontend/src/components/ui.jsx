@@ -3,6 +3,7 @@ import { ImagePlus, Info as InfoIcon, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { avatarSrc } from "../lib/avatars";
+import { fileSrcSet } from "../lib/files";
 import { clean, initials, STATUS_TONE } from "../lib/format";
 import { iconFor } from "./icons";
 
@@ -235,7 +236,8 @@ export function ItemArt({ item, icon, kind, ratio = "16/10", radius = 20, childr
   useEffect(() => setSrc(item?.image_url || fb), [item?.image_url, fb]);
   return (
     <div style={{ position: "relative", aspectRatio: ratio, borderRadius: radius, overflow: "hidden", background: "var(--surface-2)" }}>
-      <img src={src} alt={clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} decoding="async"
+      <img src={src} srcSet={fileSrcSet(src)} sizes={fileSrcSet(src) ? "(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 400px" : undefined}
+        alt={clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} decoding="async"
         onError={() => { if (src !== fb) setSrc(fb); }}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
       {children}

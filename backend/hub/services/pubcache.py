@@ -33,6 +33,38 @@ def cached(name, ttl, fn):
     return data
 
 
+# Browsers may reuse a response for a few seconds and then revalidate with If-None-Match; a match is a 304 that
+# costs one Redis read and no serialisation. Short on purpose: staff edits should show up on the site quickly.
+BROWSER_CACHE = "public, max-age=10, stale-while-revalidate=50"
+
+
+def _etag(data):
+    import hashlib
+    import json
+
+    from django.core.serializers.json import DjangoJSONEncoder
+
+    return '"p-' + hashlib.blake2b(json.dumps(data, cls=DjangoJSONEncoder, sort_keys=True).encode(), digest_size=12).hexdigest() + '"'
+
+
+def respond(request, name, ttl, fn):
+    """DRF Response for a cached public payload, with a strong ETag and 304 support."""
+    from rest_framework.response import Response
+
+    key = f"pub:{version()}:{name}:etag"
+    hit = cache.get(key)
+    if hit is None:
+        data = fn()
+        hit = (_etag(data), data)
+        cache.set(key, hit, ttl)
+    etag, data = hit
+    inm = request.META.get("HTTP_IF_NONE_MATCH", "")
+    resp = Response(status=304) if inm and etag in [t.strip() for t in inm.split(",")] else Response(data)
+    resp["ETag"] = etag
+    resp["Cache-Control"] = BROWSER_CACHE
+    return resp
+
+
 def connect_signals():
     from django.db.models.signals import m2m_changed, post_delete, post_save
 

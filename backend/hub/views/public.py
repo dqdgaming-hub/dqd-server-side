@@ -53,8 +53,8 @@ def _menu():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def menu(request):
-    return Response(pubcache.cached("menu", 300, lambda: {"items": MenuItemSerializer(_menu(), many=True).data,
-                                                           "categories": [{"key": k, "label": v} for k, v in m.MenuItem.Category.choices]}))
+    return pubcache.respond(request, "menu", 300, lambda: {"items": MenuItemSerializer(_menu(), many=True).data,
+                                                           "categories": [{"key": k, "label": v} for k, v in m.MenuItem.Category.choices]})
 
 
 def _spaces():
@@ -75,7 +75,7 @@ def _events_upcoming():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def home(request):
-    return Response(pubcache.cached("home", 120, _home_payload))
+    return pubcache.respond(request, "home", 120, _home_payload)
 
 
 def _home_payload():
@@ -95,14 +95,14 @@ def _home_payload():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def site(request):
-    return Response(pubcache.cached("site", 60, site_info))
+    return pubcache.respond(request, "site", 60, site_info)
 
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def categories(request):
-    return Response(pubcache.cached("categories", 600, lambda: CategorySerializer(
-        m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data))
+    return pubcache.respond(request, "categories", 600, lambda: CategorySerializer(
+        m.GameCategory.objects.annotate(games_count=Count("games", filter=Q(games__status="active"))), many=True).data)
 
 
 @api_view(["GET"])
@@ -124,7 +124,7 @@ def catalog_list(request, kind):
     }.get(kind)
     if not build:
         raise Http404
-    return Response(pubcache.cached(f"catalog:{kind}", 120, build))
+    return pubcache.respond(request, f"catalog:{kind}", 120, build)
 
 
 def _int(v, default, name):
@@ -353,7 +353,9 @@ def share_page(request, kind, pk):
 <meta name="twitter:description" content="{d}"><meta name="twitter:image" content="{img}">
 <meta http-equiv="refresh" content="0;url={url}"></head>
 <body style="background:#070d18;color:#eaf3ff;font-family:sans-serif"><a href="{url}" style="color:#5ee6ff">Open {t}</a></body></html>"""
-    return HttpResponse(html)
+    resp = HttpResponse(html)
+    resp["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    return resp
 
 
 def sitemap(request):
@@ -477,6 +479,7 @@ def reviews_qr(request):
     """Public QR image for the Reviews page; loading it should not create an activity-log entry."""
     resp = HttpResponse(reviews_qr_png(), content_type="image/png")
     resp["Cache-Control"] = "public, max-age=86400"
+    resp["Cross-Origin-Resource-Policy"] = "cross-origin"  # shown with <img> on the website
     resp["X-Content-Type-Options"] = "nosniff"
     return resp
 

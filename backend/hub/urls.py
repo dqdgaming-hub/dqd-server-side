@@ -19,7 +19,9 @@ for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.goo
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
                     (public.quote_view, "booking"), (public.feedback, "lead"),
-                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth")]:
+                    (auth.email_change_start, "otp"), (auth.email_change_verify, "auth"),
+                    (auth.refresh, "refresh"), (public.track_visit, "track"), (public.track_error, "track"),
+                    (public.reviews_qr_pdf_download, "pdf"), (member.ticket, "pdf"), (member.ticket_share, "share")]:
     view.cls.throttle_scope = scope
 
 urlpatterns = [

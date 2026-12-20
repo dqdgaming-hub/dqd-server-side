@@ -18,6 +18,9 @@ else:
 PY
 fi
 
+# Log what this container was sized to (CPUs / RAM from the cgroup limit -> workers, Celery children, DB pool).
+python -m config.sizing 2>/dev/null | sed 's/^/sizing: /' || true
+
 if [ "${RUN_MIGRATIONS:-0}" = "1" ]; then
   python manage.py migrate --noinput
 fi

@@ -191,8 +191,13 @@ class FirewallMiddleware:
             return False
 
 
+# The API serves JSON (and a few PDFs / PNGs): nothing it returns should ever run scripts, load sub-resources or be
+# framed. Views that return HTML (the /share/ link-preview pages) set their own, slightly wider policy.
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
 class SecurityHeadersMiddleware:
-    """Extra hardening headers on every API response (Caddy adds HSTS at the edge)."""
+    """Hardening headers on every API response (Caddy adds HSTS at the edge, Django's SecurityMiddleware too)."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -201,8 +206,10 @@ class SecurityHeadersMiddleware:
         r = self.get_response(request)
         r.setdefault("X-Content-Type-Options", "nosniff")
         r.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        r.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+        r.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")
         r.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        r.setdefault("Content-Security-Policy", API_CSP)
+        r.setdefault("X-Permitted-Cross-Domain-Policies", "none")
         if request.path.startswith("/api/") and not request.path.startswith("/api/files/"):
             r.setdefault("Cache-Control", "no-store")
         return r

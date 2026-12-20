@@ -2,51 +2,118 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 # Caddy terminates HTTPS (automatic Let's Encrypt) for https://$API_DOMAIN and proxies everything to gunicorn
 # (REST API, live café WebSocket, /share previews, /sitemap.xml). Only 80/443 are exposed; Postgres and Redis stay private.
+#
+# Sizing: each container gets a CPU / memory limit below (defaults fit the Oracle Ampere A1 4 OCPU / 24 GB box;
+# run `bash deploy/size-host.sh` to print values for your VM and put them in .env.production). Inside each container
+# the worker counts, DB pool, Postgres memory and Redis maxmemory are computed at start from that limit
+# (config/sizing.py, deploy/postgres-start.sh, deploy/redis-start.sh). See DEPLOYMENT.md → "Scaling".
 name: dqd
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }   # container logs can't fill the disk
 
 x-api: &api
   build: { context: ., target: prod }
   env_file: .env.production
   restart: unless-stopped
+  logging: *logging
   volumes:
     - backups:/app/backups
   depends_on:
     db: { condition: service_healthy }
     redis: { condition: service_healthy }
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     env_file: .env.production
-    volumes: [pgdata:/var/lib/postgresql/data]
+    logging: *logging
+    entrypoint: ["sh", "/usr/local/bin/postgres-start.sh"]
+    environment:
+      PG_MAX_CONNECTIONS: "${PG_MAX_CONNECTIONS:-100}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-start.sh:/usr/local/bin/postgres-start.sh:ro
+    shm_size: "${DB_SHM_SIZE:-1g}"   # parallel queries use /dev/shm; Docker's 64 MB default is too small
+    cpus: "${DB_CPUS:-2}"
+    mem_limit: "${DB_MEM_LIMIT:-6g}"
+    stop_grace_period: 60s           # let Postgres finish a clean shutdown checkpoint
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
+      timeout: 5s
       retries: 10
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: [redisdata:/data]
-    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, retries: 10 }
+    logging: *logging
+    entrypoint: ["sh", "/usr/local/bin/redis-start.sh"]
+    environment:
+      REDIS_MAXMEMORY: "${REDIS_MAXMEMORY:-}"
+    volumes:
+      - redisdata:/data
+      - ./deploy/redis-start.sh:/usr/local/bin/redis-start.sh:ro
+    cpus: "${REDIS_CPUS:-1}"
+    mem_limit: "${REDIS_MEM_LIMIT:-1g}"
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 10 }
 
   backend:
     <<: *api
-    environment: { RUN_MIGRATIONS: "1" }
+    environment:
+      RUN_MIGRATIONS: "1"
+      DB_POOL: "${DB_POOL:-1}"                              # psycopg pool per worker (config/settings/base.py)
+      DB_STATEMENT_TIMEOUT_MS: "${DB_STATEMENT_TIMEOUT_MS:-30000}"  # web requests only
+    cpus: "${API_CPUS:-2}"
+    mem_limit: "${API_MEM_LIMIT:-3g}"
+    stop_grace_period: 40s           # > gunicorn graceful_timeout (30 s)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   worker:
     <<: *api
-    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
+    # Concurrency, prefetch, recycling and time limits come from settings (CELERY_WORKER_* / config/sizing.py).
+    command: ["celery", "-A", "config", "worker", "-l", "info", "-O", "fair"]
+    environment:
+      DB_POOL: "0"                   # prefork children keep one persistent connection each (CONN_MAX_AGE)
+    cpus: "${WORKER_CPUS:-2}"
+    mem_limit: "${WORKER_MEM_LIMIT:-2g}"
+    stop_grace_period: 5m            # warm shutdown: running tasks (time limit 300 s) finish before the stop
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
 
   beat:
     <<: *api
     command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+    environment:
+      DB_POOL: "0"
+    cpus: "0.5"
+    mem_limit: 384m
+    healthcheck:
+      # Beat rewrites its schedule file every few minutes (live-sync runs every 60 s); stale = stuck.
+      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule && test $$(( $$(date +%s) - $$(stat -c %Y /tmp/celerybeat-schedule) )) -lt 600"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       API_DOMAIN: "${API_DOMAIN:?set API_DOMAIN in .env.production}"
       ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env.production}"
@@ -55,8 +122,16 @@ services:
       - ./deploy/Caddyfile.api:/etc/caddy/Caddyfile:ro
       - caddydata:/data
       - caddyconfig:/config
+      - ./logs/caddy:/var/log/caddy  # JSON access log on the host, read by fail2ban (DEPLOYMENT.md)
+    cpus: "${CADDY_CPUS:-1}"
+    mem_limit: "${CADDY_MEM_LIMIT:-512m}"
     depends_on:
       backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   pgdata:

@@ -27,7 +27,8 @@ kombu==5.5.4
 redis==5.2.1
 
 # Production
-psycopg[binary]==3.3.4
+psycopg[binary,pool]==3.3.4   # pool: psycopg-pool, Django's built-in DB connection pool (DB_POOL=1)
+zstandard==0.26.0             # zstd compression of stored files (falls back to zlib if missing)
 gunicorn==26.2.0
 uvicorn[standard]==0.54.0
 uvicorn-worker==0.4.0

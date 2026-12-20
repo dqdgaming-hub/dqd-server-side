@@ -1,21 +1,90 @@
 # API-only reverse proxy with automatic HTTPS (Let's Encrypt) for {$API_DOMAIN}.
+# What it does besides TLS: security headers, compression, request-size limits per path, slow-client timeouts,
+# cheap rejection of vulnerability scanners, and a JSON access log that fail2ban reads (see DEPLOYMENT.md).
 {
 	email {$ACME_EMAIL}
+	servers {
+		# Slowloris / slow-POST protection: a client must send headers fast and the body at a sane pace.
+		timeouts {
+			read_header 10s
+			read_body 60s
+			write 120s
+			idle 2m
+		}
+		max_header_size 32KB
+		protocols h1 h2 h3
+	}
 }
 
-{$API_DOMAIN} {
-	encode zstd gzip
-	# REST API, live café WebSocket (/api/ws/live), share previews and the sitemap
-	reverse_proxy backend:8000 {
-		header_up X-Forwarded-Proto {scheme}
-	}
+(security_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Django sets a CSP on every response (and a wider one for /share/ pages); this is only the fallback.
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 		-Server
+		-X-Powered-By
 	}
-	request_body {
-		max_size 60MB
+}
+
+{$API_DOMAIN} {
+	import security_headers
+	# zstd/gzip for JSON, XML, text; images are already compressed and are skipped by Caddy's default type list.
+	encode zstd gzip
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 10
+		}
+		format json
+	}
+
+	# Vulnerability scanners probing for PHP/WordPress/.env/.git: answer here without bothering Django.
+	# fail2ban counts these 404s per IP (filter dqd-caddy-probes).
+	@probes path_regexp probes (?i)(\.php\d?$|/wp-(admin|login|content|includes)|/\.env|/\.git/|/\.aws|/\.ssh|/phpmyadmin|/cgi-bin/|/vendor/phpunit|/actuator|/server-status|/HNAP1|/boaform)
+	respond @probes 404 {
+		close
+	}
+
+	# Request-size limits: small everywhere, bigger only where files are uploaded.
+	@restore path /api/admin/backups/restore
+	@uploads {
+		method POST PUT PATCH
+		path /api/admin/* /api/auth/me/avatar
+		not path /api/admin/backups/restore
+	}
+	request_body @restore {
+		max_size 64MB
+	}
+	request_body @uploads {
+		max_size 20MB
+	}
+	@other {
+		not path /api/admin/* /api/auth/me/avatar
+	}
+	request_body @other {
+		max_size 1MB
+	}
+
+	# REST API, live café WebSocket (/api/ws/live), share previews and the sitemap
+	reverse_proxy backend:8000 {
+		# Caddy replaces any client-sent X-Forwarded-For with the real client IP (Django: NUM_PROXIES=1).
+		header_up X-Forwarded-Proto {scheme}
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 5s
+		# Keep trying for a few seconds while the backend restarts (rolling deploy), instead of an instant 502.
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 90s
+			keepalive 90s
+			keepalive_idle_conns 64
+		}
 	}
 }
