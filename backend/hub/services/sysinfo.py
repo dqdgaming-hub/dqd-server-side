@@ -18,9 +18,10 @@ try:  # optional dependency
 except ImportError:  # pragma: no cover - depends on the environment
     psutil = None
 
-if psutil:  # prime the CPU counter so the first non-blocking reading isn't always 0
+if psutil:  # prime both CPU counters (overall and per core) so the first non-blocking readings aren't meaningless
     try:
         psutil.cpu_percent(interval=None)
+        psutil.cpu_percent(interval=None, percpu=True)
     except Exception:  # pragma: no cover
         pass
 
