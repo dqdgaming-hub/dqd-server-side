@@ -32,6 +32,11 @@ favicons, splash screens, the OG card, the live café wall sign) and a deep ice 
 WhatsApp actions use the brand green `#25D366` (`.btn.whatsapp`). Seasonal effects (`Season*.jsx`) may add their own
 colours, but only inside the seasonal layer.
 
+**Poster designs** (Posters & invites) are user content, so a design may carry any colour the admin picks; those
+colours live in the saved scene, never in component code. The "DQD Graphite" and "DQD Paper" poster themes read the
+tokens above at runtime (`pages/admin/posters/theme.js`), so they follow any change to `app.css`. The editor chrome itself
+uses the normal tokens and classes (`.pe-*` in `app.css`), and its buttons grow to 44px on touch screens.
+
 ## 2. Typography
 
 - **Body / UI:** Inter (`--font`), 14–16px, weights 400–700.
