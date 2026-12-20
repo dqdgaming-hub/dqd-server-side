@@ -35,7 +35,7 @@ const TEMPLATES = [
           fontWeight: 800, fontSize: Math.round(22 * s), lineHeight: 0.9, fill: P.text, fillRole: "text",
           shadow: { enabled: true, color: P.bg, blur: Math.round(3 * s), offsetX: 0, offsetY: Math.round(1 * s), opacity: 0.5 } }),
         makeLayer("rect", W, H, P, { name: "Accent bar", x: m, y: Math.round(H * 0.24 + 50 * s), width: Math.round(18 * s), height: Math.round(1.6 * s), cornerRadius: Math.round(s) }),
-        text(W, H, P, s, { name: "Details", x: m, y: Math.round(H * 0.24 + 56 * s), width: cw, align: "left", text: "Sunday 28 Dec · 4 PM\nDQD Gaming Hub, Kadavanthra",
+        text(W, H, P, s, { name: "Details", x: m, y: Math.round(H * 0.24 + 56 * s), width: Math.round(cw - 30 * s), align: "left", text: "Sunday 28 Dec · 4 PM\nDQD Gaming Hub, Kadavanthra",
           fontSize: Math.round(5 * s), fill: P.text, fillRole: "text" }),
         makeLayer("rect", W, H, P, { name: "Prize pill", x: m, y: Math.round(H * 0.24 + 75 * s), width: Math.round(52 * s), height: Math.round(11 * s), cornerRadius: Math.round(5.5 * s) }),
         text(W, H, P, s, { name: "Prize", x: m, y: Math.round(H * 0.24 + 77.6 * s), width: Math.round(52 * s), text: "₹5,000 PRIZE POOL", fontFamily: "Barlow Condensed",

@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { AlertTriangle, BellRing, CheckCircle2, Filter, Mail, Megaphone, Paperclip, RotateCw, Search, Send, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Avatar, Button, Empty, Field, Modal, Segmented, Skeleton } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useToast } from "../../lib/context";
@@ -53,12 +54,14 @@ function PlayerPicker({ selected, onChange }) {
 export function AdminNotify() {
   useSeo({ title: "Notifications", noindex: true });
   const toast = useToast();
-  const [form, setForm] = useState({ subject: "", message: "", link: "" });
+  // "Send to players" from Posters & invites opens this page pre-filled (subject, message, link and the poster PNG).
+  const { state: nav } = useLocation();
+  const [form, setForm] = useState(() => ({ subject: "", message: "", link: "", ...(nav?.prefill || {}) }));
   const [channels, setChannels] = useState(["in_app", "email"]);
   const [scope, setScope] = useState("all");
   const [filters, setFilters] = useState({});
   const [picked, setPicked] = useState([]);
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState(() => (nav?.attachment instanceof File ? nav.attachment : null));
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});

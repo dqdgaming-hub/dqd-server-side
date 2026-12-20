@@ -2,7 +2,7 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import EmailQuotaAlert from "./components/EmailQuota";
 import CookieBanner from "./components/CookieBanner";
 import {
-  Archive, Cake, Footprints, Mail, Megaphone, CalendarCheck, Coins, Gamepad2, Gauge, Gift, Home as HomeIcon, LayoutDashboard, MonitorPlay, Package, PartyPopper, Plus, Radar,
+  Archive, Cake, Palette, Footprints, Mail, Megaphone, CalendarCheck, Coins, Gamepad2, Gauge, Gift, Home as HomeIcon, LayoutDashboard, MonitorPlay, Package, PartyPopper, Plus, Radar,
   MessageSquareHeart, Radio, ScanLine, ScrollText, ShieldAlert, ShieldCheck, Sparkles, Ticket, Trophy, User, UserRound, Users, UtensilsCrossed, Wallet,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -22,6 +22,7 @@ import { AboutPage, ArcadePage, CancellationPage, ContactPage, FaqPage, PrivacyP
 import NotFound from "./pages/public/NotFound";
 import { BookingConfirmedPage, BookingRequestedPage, WelcomePage } from "./pages/public/Confirmations";
 import ServerDown from "./pages/public/ServerDown";
+import PosterPage from "./pages/public/PosterPage";
 
 const userPages = () => import("./pages/user/UserPages");
 const adminCore = () => import("./pages/admin/AdminCore");
@@ -44,6 +45,8 @@ const P = {
   AdminSettings: lazyNamed(adminOps, "AdminSettings"), AdminFeedback: lazyNamed(adminOps, "AdminFeedback"),
   AdminNotify: lazyNamed(() => import("./pages/admin/AdminNotify"), "AdminNotify"),
   AdminMail: lazyNamed(() => import("./pages/admin/AdminMail"), "AdminMail"),
+  AdminPosters: lazyNamed(() => import("./pages/admin/AdminPosters"), "AdminPosters"),
+  AdminPosterEdit: lazyNamed(() => import("./pages/admin/AdminPosters"), "AdminPosterEdit"),
   AdminBirthdays: lazyNamed(adminPeople, "AdminBirthdays"), AdminVisitors: lazyNamed(adminPeople, "AdminVisitors"), AdminLive: lazyNamed(adminLive, "AdminLive"), AdminFirewall: lazyNamed(adminSecurity, "AdminFirewall"),
 };
 const PageLoader = () => <BrandLoader label="Loading" />;
@@ -99,6 +102,7 @@ const ADMIN_NAV = [
   { to: "/admin/mail", label: "Mail", icon: Mail, perm: "mail", group: "Messages" },
   { to: "/admin/notifications", label: "Notifications & emails", short: "Notify", icon: Megaphone, perm: "notify", group: "Messages" },
   { to: "/admin/feedback", label: "Feedback & reviews", icon: MessageSquareHeart, perm: "feedback", group: "Messages" },
+  { to: "/admin/posters", label: "Posters & invites", short: "Posters", icon: Palette, perm: "posters", group: "Messages" },
   { to: "/admin/finance", label: "Revenue & expenses", icon: Wallet, perm: "finance", group: "Business" },
   { to: "/admin/visitors", label: "Website visitors", short: "Visitors", icon: Footprints, perm: "visitors", group: "System" },
   { to: "/admin/logs", label: "Activity logs", icon: ScrollText, perm: "logs", group: "System" },
@@ -155,6 +159,7 @@ export default function App() {
         <Route path="welcome" element={<WelcomePage />} />
         <Route path="booking/confirmed/:code" element={<BookingConfirmedPage />} />
         <Route path="booking/requested" element={<BookingRequestedPage />} />
+        <Route path="p/:slug" element={<PosterPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="live" element={<Suspense fallback={<BrandLoader full label="Opening the live café" />}><LivePage /></Suspense>} />
@@ -193,6 +198,8 @@ export default function App() {
           <Route path="mail" element={<Feature k="mail">{L(null, "AdminMail")}</Feature>} />
           <Route path="leads" element={<Feature k="leads">{L(adminOps, "AdminLeads")}</Feature>} />
           <Route path="feedback" element={<Feature k="feedback">{L(adminOps, "AdminFeedback")}</Feature>} />
+          <Route path="posters" element={<Feature k="posters">{L(null, "AdminPosters")}</Feature>} />
+          <Route path="posters/:id" element={<Feature k="posters">{L(null, "AdminPosterEdit")}</Feature>} />
           <Route path="finance" element={<Feature k="finance">{L(adminOps, "AdminFinance")}</Feature>} />
           <Route path="logs" element={<Feature k="logs">{L(adminOps, "AdminLogs")}</Feature>} />
           <Route path="firewall" element={L(adminSecurity, "AdminFirewall")} />
