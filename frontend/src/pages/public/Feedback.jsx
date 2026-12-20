@@ -6,7 +6,7 @@ import { Button, Field, SectionHead } from "../../components/ui";
 import { api } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
-import { useSeo } from "../../lib/seo";
+import { breadcrumbLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
 
 const LABELS = ["", "Not great", "Could be better", "Good", "Really good", "Loved it"];
 
@@ -34,7 +34,7 @@ export default function FeedbackPage() {
   const [form, setForm] = useState({ name: "", contact: "", message: "" });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  useSeo({ title: "Feedback", description: "Tell us how your visit to DQD Gaming Hub went, or leave us a Google review.", keywords: ["DQD Gaming feedback", "gaming lounge Kochi review"] });
+  useSeo({ ...pageMeta("/feedback"), jsonLd: breadcrumbLd(trailFor("/feedback")) });
   const reviewUrl = site?.google_review_url || CONTACT.googleReview;
   const happy = rating >= 4;
 

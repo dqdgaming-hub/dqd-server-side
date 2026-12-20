@@ -9,7 +9,7 @@ import { STATIONS, VIEWS, ZONE_FILTERS } from "../../live/layout";
 import { fmtDuration, isService, matchesFilter, MODE_LABEL, overallText, sessionSeconds, STATUS, statusLabel, summarize, zoneLabel } from "../../live/logic";
 import { useLive } from "../../live/useLive";
 import { useAuth } from "../../lib/context";
-import { useSeo } from "../../lib/seo";
+import { breadcrumbLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
 import { trackVisit } from "../../lib/visitor";
 
 const CafeScene = lazy(() => import("../../live/CafeScene"));
@@ -157,11 +157,7 @@ export default function LivePage() {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => { trackVisit(); }, []);
   useEffect(() => { document.documentElement.classList.add("live-on"); return () => document.documentElement.classList.remove("live-on"); }, []);
-  useSeo({
-    title: "Live Café — see what's free right now",
-    description: "See which PS5 stations, the racing sim, the pool table and the private theatre at DQD Gaming Hub are free right now, in a live 3D view.",
-    keywords: ["DQD Gaming live", "PS5 free now Kochi", "gaming cafe availability", "live gaming lounge status"],
-  });
+  useSeo({ ...pageMeta("/live"), jsonLd: breadcrumbLd(trailFor("/live")) });
 
   const stations = live.stations;
   const summary = live.summary || summarize(stations);

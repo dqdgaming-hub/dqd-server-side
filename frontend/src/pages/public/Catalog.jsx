@@ -8,14 +8,17 @@ import { api } from "../../lib/api";
 import { BOOKING_MAX_PLAYERS, HOURS } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
 import { clean, fmtDate, fmtMinutes, fmtTime, hourLabel, inr, KIND_LABEL } from "../../lib/format";
-import { eventLd, useSeo } from "../../lib/seo";
+import { breadcrumbLd, eventLd, itemLd, itemListLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
+import { detailMeta, KIND_LIST, PAGES } from "../../lib/seoData";
+import { ExploreLinks } from "../../components/VisitInfo";
 import NotFound from "./NotFound";
 
+// Page heading and intro per catalogue. Search titles and descriptions live in lib/seoData.js (PAGES).
 const META = {
-  game: { title: "Games", eyebrow: "Play", head: "Every game, every setup", sub: "PS5, VR, sims, PC and tabletop — prices are per player, per hour.", keywords: ["PS5 games Kochi", "VR arena", "racing simulator", "board games cafe"] },
-  event: { title: "Events & Tournaments", eyebrow: "Compete", head: "Events & tournaments", sub: "Limited seats, live screens and prizes worth playing for.", keywords: ["gaming tournament Kochi", "esports event Kerala", "FIFA tournament"] },
-  combo: { title: "Combo Packs", eyebrow: "Bundles", head: "Combo packs", sub: "Bundled hours, snacks and perks at a better price.", keywords: ["gaming combo offer", "birthday gaming package", "group gaming deal"] },
-  space: { title: "Private Screening Space", eyebrow: "Watch together", head: "Private screening space", sub: "Rent the whole room by the hour and watch what you like — live sports, movies or series on your own accounts. Book on WhatsApp.", keywords: ["private screening room Kochi", "watch match with friends", "private movie room rental"] },
+  game: { noun: "games", eyebrow: "Play in Kadavanthra, Kochi", head: "Games & gaming setups", sub: "PS5, VR, racing sims, PC and tabletop, all in one lounge. Prices are per player, per hour." },
+  event: { noun: "events", eyebrow: "Compete", head: "Gaming events & tournaments", sub: "Esports cups, game nights and community events in Kochi. Limited seats, live screens and prizes worth playing for." },
+  combo: { noun: "combo packs", eyebrow: "Bundles", head: "Combo packs for groups", sub: "Bundled hours, snacks and perks at a better price, for squads, birthday parties, dates and team outings." },
+  space: { noun: "screening spaces", eyebrow: "Watch together", head: "Private screening space", sub: "Rent the whole room by the hour and watch what you like — live sports, movies or series on your own accounts. Book on WhatsApp." },
 };
 
 /** Games grouped by category: one collapsible row per category; open a row to see its games (each card has
@@ -68,7 +71,12 @@ export function CatalogPage({ kind }) {
   const [params, setParams] = useSearchParams();
   const booker = useBooker();
   const m = META[kind];
-  useSeo({ title: m.title, description: m.sub, keywords: m.keywords });
+  const path = KIND_LIST[kind];
+  const { site } = useSite() || {};
+  useSeo({
+    ...pageMeta(path, site),
+    jsonLd: [breadcrumbLd(trailFor(path)), ...(items?.length ? (kind === "event" ? items.map((e) => eventLd(e, site)) : [itemListLd(kind, items)]) : [])],
+  });
   useEffect(() => {
     setItems(null);
     api.get(`/catalog/${kind}`).then((r) => setItems(r.data)).catch(() => setItems([]));
@@ -117,7 +125,7 @@ export function CatalogPage({ kind }) {
       ) : kind === "game" && view === "categories" && items.length ? (
         <GameCategories items={items} cats={cats} booker={booker} open={open} setOpen={setOpen} />
       ) : !list.length ? (
-        <Empty icon={kind === "event" ? "CalendarX" : "Gamepad2"} title={`No ${m.title.toLowerCase()} right now`}>New ones drop often — follow us on WhatsApp or check back soon.</Empty>
+        <Empty icon={kind === "event" ? "CalendarX" : "Gamepad2"} title={`No ${m.noun} right now`}>New ones drop often — follow us on WhatsApp or check back soon.</Empty>
       ) : (
         <motion.div layout className="grid" style={{ gridTemplateColumns: grid, gap: 20 }}>
           {list.map((it, i) =>
@@ -129,6 +137,7 @@ export function CatalogPage({ kind }) {
         </motion.div>
       )}
       {kind === "space" && items?.length > 0 && <TheatreDisclaimer />}
+      <ExploreLinks exclude={path} />
       {booker.el}
     </section>
   );
@@ -137,7 +146,7 @@ export function CatalogPage({ kind }) {
 export function HappyHoursPage() {
   const [data, setData] = useState(null);
   const { site } = useSite() || {};
-  useSeo({ title: "Happy Hours", description: "Gaming happy hours at DQD Gaming Hub, Kochi — automatic discounts on PS5, PC and more.", keywords: ["gaming happy hour", "cheap gaming Kochi"] });
+  useSeo({ ...pageMeta("/happy-hours"), jsonLd: breadcrumbLd(trailFor("/happy-hours")) });
   useEffect(() => { api.get("/home").then((r) => setData(r.data.happy_hours)).catch(() => setData([])); }, []);
   return (
     <section className="container" style={{ paddingTop: 30 }}>
@@ -148,6 +157,7 @@ export function HappyHoursPage() {
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))" }}>{data.map((h) => <HappyHourCard key={h.id} h={h} />)}</div>
         </>
       )}
+      <ExploreLinks exclude="/happy-hours" />
     </section>
   );
 }
@@ -159,20 +169,15 @@ export function DetailPage({ kind }) {
   const { user } = useAuth();
   const { site } = useSite() || {};
   useEffect(() => { setItem(undefined); api.get(`/catalog/${kind}/${id}`).then((r) => setItem(r.data)).catch(() => setItem(null)); }, [kind, id]);
-  const title = item ? clean(item.title || item.name) : META[kind].title;
-  useSeo({
-    title,
-    description: item ? clean(item.tagline || item.description).slice(0, 160) || META[kind].sub : META[kind].sub,
-    image: item?.image_url,
-    keywords: item ? [title, item.category_name, ...META[kind].keywords].filter(Boolean) : META[kind].keywords,
-    jsonLd: item && kind === "event" ? eventLd(item, site) : item ? {
-      "@context": "https://schema.org", "@type": "Product", name: title, description: clean(item.description), image: item.image_url || undefined,
-      offers: { "@type": "Offer", priceCurrency: "INR", price: item.default_rate || item.price || item.hourly_rate, availability: "https://schema.org/InStock" },
-      brand: { "@type": "Brand", name: "DQD Gaming Hub" },
-    } : null,
-  });
+  const title = item ? clean(item.title || item.name) : "";
+  const back = KIND_LIST[kind];
+  // Until the item loads, keep the listing page's title so the tab never flashes a generic one.
+  useSeo(item ? {
+    ...detailMeta(kind, item),
+    image: item.image_url || undefined,
+    jsonLd: [breadcrumbLd(trailFor(back, [title, `${back}/${item.id}`])), itemLd(kind, item, site)],
+  } : item === null ? { title: "Page not found", noindex: true } : { title: PAGES[back].title, description: PAGES[back].description(site) });
   if (item === null) return <NotFound />;
-  const back = { game: "/games", event: "/events", combo: "/combos", space: "/spaces" }[kind];
   const facts = !item ? [] : kind === "game" ? [
     [Users, `1–${BOOKING_MAX_PLAYERS} players`], [Clock, `${inr(item.default_rate)} per player / hour`], [Trophy, item.category_name],
   ] : kind === "event" ? [
@@ -188,7 +193,8 @@ export function DetailPage({ kind }) {
       {!item ? <Skeleton h={420} r={30} /> : (
         <div className="detail-grid">
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }}>
-            <ItemArt item={item} ratio="4/3" radius={30} icon={kind === "event" ? "trophy" : kind === "combo" ? "package" : kind === "space" ? "clapperboard" : undefined} />
+            <ItemArt item={item} ratio="4/3" radius={30} eager alt={`${title}${kind === "event" ? ", an event" : kind === "space" ? ", the private screening room" : ""} at DQD Gaming Hub, Kochi`}
+              icon={kind === "event" ? "trophy" : kind === "combo" ? "package" : kind === "space" ? "clapperboard" : undefined} />
           </motion.div>
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 }}>
             <div className="eyebrow">{KIND_LABEL[kind]}{item.category_name ? ` · ${item.category_name}` : ""}</div>
@@ -231,6 +237,13 @@ export function DetailPage({ kind }) {
             {!user && kind !== "space" && <p className="hint" style={{ marginTop: 12 }}><Link to="/login" style={{ color: "var(--ice)" }}>Sign in</Link> for instant e-tickets and loyalty points.</p>}
           </motion.div>
         </div>
+      )}
+      {item && (
+        <ExploreLinks exclude={back} title="More at DQD Gaming Hub" extra={[
+          kind === "game" && item.category_slug
+            ? { to: `/games?category=${item.category_slug}`, label: `More ${item.category_name || "games"}`, text: "Other games in this category" }
+            : { to: back, label: `All ${META[kind].noun}`, text: META[kind].head },
+        ]} />
       )}
       {booker.el}
       <style>{`.detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:start}@media(max-width:860px){.detail-grid{grid-template-columns:1fr;gap:24px}}`}</style>

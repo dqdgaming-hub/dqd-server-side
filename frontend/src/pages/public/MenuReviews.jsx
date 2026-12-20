@@ -7,14 +7,13 @@ import { api, download } from "../../lib/api";
 import { BRAND, CONTACT, whatsappLink } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
 import { fmtDate } from "../../lib/format";
-import { businessLd, useSeo } from "../../lib/seo";
+import { breadcrumbLd, businessLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
 import { Honeypot } from "./Auth";
 
 /* ───────────────────────── food & drinks menu ───────────────────────── */
 function menuLd(items) {
   const sections = [...new Map(items.map((x) => [x.category, x.category_label])).entries()];
   return {
-    "@context": "https://schema.org",
     "@type": "Menu",
     name: `${BRAND.name} food & drinks menu`,
     inLanguage: "en-IN",
@@ -34,12 +33,7 @@ export function MenuPage() {
   const [data, setData] = useState(null);
   const { site } = useSite() || {};
   useEffect(() => { api.get("/menu").then((r) => setData(r.data.items)).catch(() => setData([])); }, []);
-  useSeo({
-    title: "Food & Drinks Menu",
-    description: `Burgers, loaded fries, mojitos, shakes and coffee at ${BRAND.name}, Kochi, served to your gaming seat. See prices and order at the counter.`,
-    keywords: ["gaming cafe food Kochi", "burgers Kadavanthra", "mojito Kochi", "snacks while gaming", "DQD menu"],
-    jsonLd: data?.length ? menuLd(data) : undefined,
-  });
+  useSeo({ ...pageMeta("/menu"), jsonLd: [breadcrumbLd(trailFor("/menu")), data?.length ? menuLd(data) : null] });
   return (
     <section className="container" style={{ paddingTop: 30 }}>
       <SectionHead page eyebrow={<><UtensilsCrossed size={13} style={{ verticalAlign: -2 }} /> Food & drinks</>} title={<>The DQD <span className="gradient-text">menu</span></>}
@@ -175,12 +169,7 @@ export function ReviewsPage() {
   const { site } = useSite() || {};
   const formRef = useRef(null);
   useEffect(() => { api.get("/reviews").then((r) => setData(r.data)).catch(() => setData({ site: { reviews: [] } })); }, []);
-  useSeo({
-    title: "Reviews",
-    description: `Read what players say about ${BRAND.name}, Kochi — Google reviews and reviews from our visitors. Played with us? Leave a review.`,
-    keywords: ["DQD Gaming Hub reviews", "gaming cafe Kochi reviews", "best gaming lounge Kochi", "PS5 lounge reviews Ernakulam"],
-    jsonLd: businessLd(site),
-  });
+  useSeo({ ...pageMeta("/reviews", site), jsonLd: [breadcrumbLd(trailFor("/reviews")), businessLd(site)] });
   const g = data?.google;
   const q = data?.maps_query || `${BRAND.name}, ${BRAND.city}`;
   const googleUrl = data?.google_review_url || g?.url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;

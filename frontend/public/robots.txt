@@ -5,6 +5,7 @@ Allow: /
 Disallow: /admin
 Disallow: /dashboard
 Disallow: /login
+Disallow: /signup
 Disallow: /forgot-password
 Disallow: /welcome
 Disallow: /booking/

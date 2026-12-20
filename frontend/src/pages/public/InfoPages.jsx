@@ -4,15 +4,17 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Arcade from "../../arcade/LazyArcade";
 import { Reveal, SectionHead } from "../../components/ui";
-import { BRAND, CONTACT, FAQ, HOURS } from "../../lib/constants";
+import { VisitInfo } from "../../components/VisitInfo";
+import { BRAND, CONTACT, HOURS } from "../../lib/constants";
 import { useSite } from "../../lib/context";
 import { openHours } from "../../lib/format";
-import { businessLd, useSeo } from "../../lib/seo";
+import { breadcrumbLd, businessLd, faqLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
+import { faqItems } from "../../lib/seoData";
 
 const UPDATED = "22 November 2026";
 
-function Doc({ title, intro, sections, seo, updated = UPDATED, draft = false }) {
-  useSeo(seo);
+function Doc({ title, intro, sections, path, updated = UPDATED, draft = false }) {
+  useSeo({ ...pageMeta(path), jsonLd: breadcrumbLd(trailFor(path)) });
   return (
     <section className="container" style={{ paddingTop: 30, maxWidth: 880 }}>
       <Reveal>
@@ -46,7 +48,7 @@ function Doc({ title, intro, sections, seo, updated = UPDATED, draft = false }) 
 
 export function RulesPage() {
   return (
-    <Doc title="House rules" seo={{ title: "House Rules", description: "DQD Gaming Hub house rules — fair play, safety, zero tolerance for illegal activity." }}
+    <Doc title="House rules" path="/rules"
       intro="DQD is a friendly space for everyone. These rules keep it safe, legal and fun. By entering or booking, you agree to follow them; staff may refuse service or ask anyone breaking them to leave without refund."
       sections={[
         ["Zero tolerance for illegal activity", [
@@ -66,7 +68,7 @@ export function RulesPage() {
 
 export function TermsPage() {
   return (
-    <Doc title="Terms & conditions" draft seo={{ title: "Terms & Conditions", description: "Terms and conditions for booking and using DQD Gaming Hub services." }}
+    <Doc title="Terms & conditions" draft path="/terms"
       intro={`These terms apply to everyone who visits ${BRAND.name}, uses this website, or books a session, event, combo pack or the private theatre.`}
       sections={[
         ["Bookings", ["Online bookings are requests until approved by our team. You'll receive a confirmation email with a PDF e-ticket once approved. Please call us after booking to confirm your slot.", "WhatsApp (“book without sign in”) requests are confirmed only after our team replies."]],
@@ -83,8 +85,7 @@ export function TermsPage() {
 
 export function PrivacyPage() {
   return (
-    <Doc title="Privacy policy" draft updated="6 December 2026"
-      seo={{ title: "Privacy Policy", description: "What DQD Gaming Hub collects when you browse, sign up, sign in with Google, book or use loyalty points, and why." }}
+    <Doc title="Privacy policy" draft updated="6 December 2026" path="/privacy"
       intro={`This explains, in plain English, what ${BRAND.name} collects when you use this website and why. We never sell your data.`}
       sections={[
         ["When you browse (no account needed)", [[
@@ -136,7 +137,7 @@ export function PrivacyPage() {
 
 export function CancellationPage() {
   return (
-    <Doc title="Cancellation & refunds" seo={{ title: "Cancellation & Refund Policy", description: "Cancellation, rescheduling and refund policy for DQD Gaming Hub bookings." }}
+    <Doc title="Cancellation & refunds" path="/cancellation-policy"
       sections={[
         ["Cancelling a booking", ["Cancel from your dashboard any time before the session starts, or call us. Because payment is taken at the venue, there's nothing to refund for unpaid bookings."]],
         ["Rescheduling", ["Call or WhatsApp us at least 2 hours before your slot and we'll move it to any available time at no charge."]],
@@ -149,7 +150,7 @@ export function CancellationPage() {
 
 export function AboutPage() {
   const { site } = useSite() || {};
-  useSeo({ title: "About Us", keywords: ["about DQD Gaming Hub", "gaming lounge Kadavanthra"], description: `${BRAND.name} is a friendly gaming lounge in ${BRAND.city} — PS5, VR, sims, board games and a private theatre.`, jsonLd: businessLd(site) });
+  useSeo({ ...pageMeta("/about", site), jsonLd: [breadcrumbLd(trailFor("/about")), businessLd(site)] });
   const values = [
     [Heart, "Friendly first", "No gatekeeping. First-timers and pros get the same warm welcome."],
     [ShieldCheck, "Safe & clean", "Sanitised gear after every session, CCTV, clear house rules."],
@@ -160,7 +161,7 @@ export function AboutPage() {
     <section className="container" style={{ paddingTop: 30 }}>
       <div className="about-grid">
         <Reveal>
-          <div className="eyebrow">About us</div>
+          <div className="eyebrow">About our gaming lounge in Kochi</div>
           <h1 style={{ fontSize: "var(--fs-h1)", marginTop: 12 }}>A living room for<br /><span className="gradient-text">every kind of player.</span></h1>
           <p className="text-2" style={{ marginTop: 18, fontSize: 17 }}>{BRAND.name} started with a simple idea: gaming is better together. We built a calm, comfortable lounge in {BRAND.city} where friends, families and teams can play the latest titles on great screens without owning a single console.</p>
           <p className="text-2" style={{ marginTop: 12, fontSize: 17 }}>Today you can race on direct-drive sims, step into VR, battle on PS5, settle scores over board games, or book our private mini theatre for a movie night that feels like your own cinema.</p>
@@ -183,7 +184,7 @@ export function AboutPage() {
 
 export function ContactPage() {
   const { site } = useSite() || {};
-  useSeo({ title: "Contact Us", keywords: ["DQD Gaming Hub contact", "gaming cafe Kochi phone", "DQD Gaming location"], description: `Call, WhatsApp or visit ${BRAND.name} at ${CONTACT.address}.`, jsonLd: businessLd(site) });
+  useSeo({ ...pageMeta("/contact", site), jsonLd: [breadcrumbLd(trailFor("/contact")), businessLd(site)] });
   const phone = site?.phone || CONTACT.phone;
   const wa = site?.whatsapp || CONTACT.whatsapp;
   const cards = [
@@ -194,7 +195,7 @@ export function ContactPage() {
   ];
   return (
     <section className="container" style={{ paddingTop: 30 }}>
-      <SectionHead page eyebrow="Contact" title="Come say hi" sub={`Open every day, ${openHours(site, HOURS)}. Walk-ins welcome when screens are free.`} />
+      <SectionHead page eyebrow="Come say hi" title="Contact & directions" sub={`Find us at Kadavanthra Junction, Kochi. Open every day, ${openHours(site, HOURS)}. Walk-ins welcome when screens are free.`} />
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))" }}>
         {cards.map(([I, h, t, href], i) => (
           <Reveal key={h} i={i}>
@@ -210,21 +211,22 @@ export function ContactPage() {
         <iframe title="Map to DQD Gaming Hub" src={CONTACT.mapsEmbed} loading="lazy" referrerPolicy="no-referrer-when-downgrade" style={{ width: "100%", height: 360, border: 0, display: "block", filter: "saturate(.9)" }} />
       </Reveal>
       <p className="hint row" style={{ marginTop: 12 }}><Clock size={13} /> Best time to call: 11 AM – 9 PM</p>
+      <VisitInfo title="How to find us" headingId="find-us-title" spaced
+        intro={`${BRAND.name} is at Kadavanthra Junction in Ernakulam, Kochi, right opposite KR Bakers. Tap Get directions to open the route in Google Maps.`} />
     </section>
   );
 }
 
 export function FaqPage() {
   const [open, setOpen] = useState(0);
-  useSeo({
-    title: "FAQ", description: "Answers to common questions about booking, payment, age limits and the private theatre at DQD Gaming Hub.",
-    jsonLd: { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
-  });
+  const { site } = useSite() || {};
+  const faq = faqItems(site);
+  useSeo({ ...pageMeta("/faq"), jsonLd: [breadcrumbLd(trailFor("/faq")), faqLd(faq)] });
   return (
     <section className="container" style={{ paddingTop: 30, maxWidth: 820 }}>
       <SectionHead page eyebrow="Help" title="Frequently asked questions" />
       <div className="stack" style={{ gap: 10 }}>
-        {FAQ.map(([q, a], i) => (
+        {faq.map(([q, a], i) => (
           <div key={q} className="card" style={{ padding: 0, overflow: "hidden" }}>
             <button onClick={() => setOpen(open === i ? -1 : i)} className="row between" style={{ width: "100%", padding: "18px 20px", background: "none", border: 0, cursor: "pointer", textAlign: "left", fontWeight: 700, fontSize: 16 }} aria-expanded={open === i}>
               {q}
@@ -236,12 +238,13 @@ export function FaqPage() {
           </div>
         ))}
       </div>
+      <p className="muted" style={{ marginTop: 22 }}>Still wondering? <Link to="/contact" style={{ color: "var(--ice)" }}>Call or WhatsApp us</Link>, or see <Link to="/games" style={{ color: "var(--ice)" }}>games and prices</Link>.</p>
     </section>
   );
 }
 
 export function ArcadePage() {
-  useSeo({ title: "Free Arcade", description: "13 free browser games from DQD Gaming Hub, like Vallam Vibe and Chaya Man. Parannu Adikkada! is a jet dogfight for up to 6 phones.", keywords: ["free online games", "browser arcade", "snake boat race game", "kerala games online"] });
+  useSeo({ ...pageMeta("/arcade"), jsonLd: breadcrumbLd(trailFor("/arcade")) });
   return (
     <section className="container" style={{ paddingTop: 30 }}>
       <SectionHead page eyebrow={<><Gamepad2 size={13} style={{ verticalAlign: -2 }} /> DQD Arcade</>} title="Warm up your thumbs" sub="Free, instant, no sign-in. High scores are saved on this device. Parannu Adikkada! is a jet dogfight for up to 6 phones: friends join with a code." />

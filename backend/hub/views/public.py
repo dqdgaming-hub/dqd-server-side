@@ -362,23 +362,50 @@ def share_page(request, kind, pk):
     return HttpResponse(html)
 
 
+# Date each static page's text last changed: bump it when you edit that page (frontend/src/pages/public/…).
+# Catalogue pages take their date from the items' updated_at instead.
+STATIC_LASTMOD = {"/about": "2026-12-20", "/contact": "2026-12-20", "/faq": "2026-12-20", "/arcade": "2026-12-20",
+                  "/rules": "2026-11-22", "/terms": "2026-11-22", "/privacy": "2026-12-06", "/cancellation-policy": "2026-11-22"}
+
+
+def _lastmod(objs):
+    newest = max((o.updated_at for o in objs if o.updated_at), default=None)
+    return timezone.localtime(newest).date().isoformat() if newest else None
+
+
+def sitemap_entries():
+    """(path, changefreq, priority, lastmod or None) for every indexable page: the public pages
+    (frontend/src/lib/seoData.js → PAGES) and a page per active game, upcoming event, combo pack and screening space."""
+    games = list(m.Game.objects.filter(status="active").only("uid", "updated_at"))
+    events = list(_events_upcoming().prefetch_related(None).only("uid", "updated_at"))
+    combos = list(m.ComboPack.objects.filter(status="active").only("uid", "updated_at"))
+    spaces = list(_spaces().select_related(None).only("uid", "updated_at"))
+    happy = list(m.HappyHour.objects.filter(is_active=True).only("id", "updated_at"))
+    menu_items = list(m.MenuItem.objects.filter(status="active").only("id", "updated_at"))
+    catalogue = games + events + combos + spaces + happy
+    entries = [
+        ("/", "daily", "1.0", _lastmod(catalogue)),
+        ("/games", "daily", "0.9", _lastmod(games)), ("/events", "daily", "0.9", _lastmod(events)),
+        ("/combos", "weekly", "0.8", _lastmod(combos)), ("/spaces", "weekly", "0.7", _lastmod(spaces)),
+        ("/happy-hours", "weekly", "0.7", _lastmod(happy)), ("/menu", "weekly", "0.7", _lastmod(menu_items)),
+        ("/live", "always", "0.6", None), ("/reviews", "weekly", "0.6", None),
+        ("/about", "monthly", "0.6", None), ("/contact", "monthly", "0.7", None), ("/faq", "monthly", "0.6", None),
+        ("/arcade", "monthly", "0.4", None), ("/feedback", "monthly", "0.3", None), ("/rules", "yearly", "0.4", None),
+        ("/terms", "yearly", "0.3", None), ("/privacy", "yearly", "0.3", None), ("/cancellation-policy", "yearly", "0.3", None),
+    ]
+    entries = [(u, f, p, lm or STATIC_LASTMOD.get(u)) for u, f, p, lm in entries]
+    entries += [(f"/games/{g.uid}", "weekly", "0.8", _lastmod([g])) for g in games]
+    entries += [(f"/events/{e.uid}", "daily", "0.9", _lastmod([e])) for e in events]
+    entries += [(f"/combos/{c.uid}", "weekly", "0.7", _lastmod([c])) for c in combos]
+    entries += [(f"/spaces/{sp.uid}", "weekly", "0.6", _lastmod([sp])) for sp in spaces]
+    return entries
+
+
 def sitemap(request):
-    base = settings.FRONTEND_URL
-    urls = [("", "daily", "1.0"), ("/games", "daily", "0.9"), ("/events", "daily", "0.9"), ("/combos", "weekly", "0.8"),
-            ("/live", "always", "0.8"), ("/reviews", "weekly", "0.6"), ("/happy-hours", "weekly", "0.7"), ("/about", "monthly", "0.6"),
-            ("/contact", "monthly", "0.6"), ("/faq", "monthly", "0.5"), ("/rules", "yearly", "0.4"),
-            ("/terms", "yearly", "0.3"), ("/privacy", "yearly", "0.3"), ("/cancellation-policy", "yearly", "0.3"),
-            ("/arcade", "monthly", "0.4"), ("/menu", "weekly", "0.7"), ("/signup", "yearly", "0.5"),
-            ("/spaces", "weekly", "0.7"), ("/feedback", "monthly", "0.4")]
-    for g in m.Game.objects.filter(status="active").only("uid", "updated_at"):
-        urls.append((f"/games/{g.uid}", "weekly", "0.8"))
-    for e in m.Event.objects.filter(status="active", date__gte=timezone.localdate()).only("uid"):
-        urls.append((f"/events/{e.uid}", "daily", "0.9"))
-    for c in m.ComboPack.objects.filter(status="active").only("uid"):
-        urls.append((f"/combos/{c.uid}", "weekly", "0.7"))
-    for sp in _spaces():
-        urls.append((f"/spaces/{sp.uid}", "weekly", "0.6"))
-    body = "".join(f"<url><loc>{base}{u}</loc><changefreq>{f}</changefreq><priority>{p}</priority></url>" for u, f, p in urls)
+    base = settings.FRONTEND_URL.rstrip("/")
+    body = "".join(
+        f"<url><loc>{base}{u}</loc>{f'<lastmod>{lm}</lastmod>' if lm else ''}<changefreq>{f}</changefreq><priority>{p}</priority></url>"
+        for u, f, p, lm in sitemap_entries())
     xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'
     return HttpResponse(xml, content_type="application/xml")
 
