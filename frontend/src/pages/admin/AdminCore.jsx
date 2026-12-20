@@ -112,7 +112,7 @@ export function AdminDashboard() {
         <button className="btn sm ghost" onClick={load}><RefreshCcw size={14} /> Refresh</button>
       </div>
 
-      <div className="grid" style={{ ...grid(180), gap: 12 }}>
+      <div className="stat-row" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
         <Stat icon={CalendarClock} label="Today's bookings" value={k.today_bookings} hint={`${k.checked_in_today} checked in`}
           info={<InfoText what="Bookings playing today that are pending, approved, checked in or completed." when="Today, by play date" source="Bookings" />} />
         <Stat icon={AlertTriangle} label="Waiting approval" value={k.pending} hint="Pending bookings" tone="warn" i={1}

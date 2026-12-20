@@ -1570,7 +1570,9 @@ class ViewCountTests(Base):
         self.assertEqual(d["daily"][-1], {"date": timezone.localdate().isoformat(), "pages": 2, "games": 1, "events": 1})
         self.assertEqual(d["top_games"], [{"id": str(self.game.uid), "title": "PS5 Test", "views": 1}])
         self.assertEqual(d["top_events"][0]["title"], "FIFA Night")
-        self.assertIn("FIFA Night", [p["label"] for p in d["top_pages"]])  # detail page shown by its title
+        labels = [p["label"] for p in d["top_pages"]]
+        self.assertIn("FIFA Night", labels)  # detail page shown by its title
+        self.assertIn("Home", labels)
 
         User.objects.create_user(email="desk@dqd.test", password=self.password, role="admin", permissions=["bookings"], is_verified=True)
         self.assertEqual(self.client.get("/api/admin/view-counts", **self.login("desk@dqd.test")).status_code, 403)

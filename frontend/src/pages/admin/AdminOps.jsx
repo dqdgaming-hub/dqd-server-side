@@ -598,7 +598,8 @@ function CrashDetail({ id, onClose, onChanged }) {
       {!r ? <Skeleton h={240} /> : (
         <div className="stack" style={{ gap: 12 }}>
           <p className="crash-msg"><b>{r.message}</b></p>
-          <KV rows={[["Where", `${r.method ? `${r.method} ` : ""}${r.path || "—"}`], ["First seen", fmtDateTime(r.created_at)], ["Occurrences", r.occurrences],
+          <p className="hint mono" style={{ overflowWrap: "anywhere" }}>{r.method ? `${r.method} ` : ""}{r.path || "—"}</p>
+          <KV rows={[["First seen", fmtDateTime(r.created_at)], ["Occurrences", r.occurrences],
             ["Signed-in user", r.user ? `${r.user.name} (${r.user.role})` : "Visitor / none"], ["App version", r.release || "—"],
             ["Status", r.resolved ? `Resolved by ${r.resolved_by || "—"} ${r.resolved_at ? timeAgo(r.resolved_at) : ""}` : "Open"]]} />
           {r.user_agent && <p className="hint" style={{ overflowWrap: "anywhere" }}>{r.user_agent}</p>}

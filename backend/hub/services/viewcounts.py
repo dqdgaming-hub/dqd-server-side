@@ -97,6 +97,8 @@ def _titles(scope, keys):
 
 
 def _page_label(path, names):
+    if path == "/":
+        return "Home"
     for prefix, scope in (("/games/", "game"), ("/events/", "event"), ("/combos/", "combo"), ("/spaces/", "space")):
         if path.startswith(prefix):
             return names.get(scope, {}).get(path[len(prefix):]) or path

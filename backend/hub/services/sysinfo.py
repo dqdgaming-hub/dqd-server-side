@@ -178,7 +178,13 @@ def database():
     elif connection.vendor == "sqlite":
         name = settings.DATABASES["default"]["NAME"]
         out["name"] = str(name)
-        out["size"] = _safe(lambda: os.path.getsize(name))
+        def sqlite_size():
+            with connection.cursor() as c:  # works for a file and for an in-memory database
+                c.execute("PRAGMA page_count")
+                pages = c.fetchone()[0]
+                c.execute("PRAGMA page_size")
+                return pages * c.fetchone()[0]
+        out["size"] = _safe(sqlite_size) or _safe(lambda: os.path.getsize(name))
         out["version"] = _safe(lambda: __import__("sqlite3").sqlite_version, "")
     out["files"] = _safe(lambda: StoredFile.objects.count(), 0)
     from django.db.models import Sum
