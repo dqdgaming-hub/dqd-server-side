@@ -235,7 +235,7 @@ export function ItemArt({ item, icon, kind, ratio = "16/10", radius = 20, childr
   useEffect(() => setSrc(item?.image_url || fb), [item?.image_url, fb]);
   return (
     <div style={{ position: "relative", aspectRatio: ratio, borderRadius: radius, overflow: "hidden", background: "var(--surface-2)" }}>
-      <img src={src} alt={alt ?? clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} decoding="async"
+      <img src={src} alt={alt ?? clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} decoding="async"
         onError={() => { if (src !== fb) setSrc(fb); }}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
       {children}

@@ -24,6 +24,16 @@ was rejected: heavy dependency, needs the API at build time, and catalogue chang
 Detail pages (`/games/:id` etc.) get their meta from `useSeo` once JS runs (Google renders JS).
 Possible follow-up: a Netlify Edge Function that injects detail-page meta from the API.
 
+### Speed (LCP) and layout shift
+- Home and listing pages: the largest element above the fold is the H1 text, not an image (the hero has no photo;
+  the "Now showing" carousel is below the fold), so no hero image is preloaded: it would compete with the fonts.
+- Fonts: `index.html` preconnects to Google Fonts and preloads the stylesheet (`display=swap`). Inter has a
+  size-matched local fallback (`Inter Fallback` in `app.css`), so body text doesn't jump when it loads.
+- Detail pages: the item photo is the LCP element; it loads eagerly with `fetchpriority="high"`. Catalogue images
+  sit in fixed `aspect-ratio` boxes, so they don't shift the layout.
+- Not done (needs a Lighthouse run on the live site to measure): a size-matched fallback for Barlow Condensed,
+  the display font, to stop the headline reflowing when it swaps in.
+
 ## Keyword map
 
 | Search theme (examples) | Page |
