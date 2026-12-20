@@ -20,7 +20,7 @@ Guide for anyone (human or AI agent) changing this repo. Read this first, then `
    `backend/hub/models.py`. They must list the same sections, with the same names and in the same order.
    Never rename a permission key: keys are stored on staff accounts.
 4. Business constants (brand, contact, hours): `frontend/src/lib/constants.js`, and server-side `VENUE_*` settings.
-5. Public routes: `frontend/src/App.jsx`. The sitemap list is in `backend/hub/views/public.py` → `sitemap`.
+5. Public routes: `frontend/src/App.jsx`. The sitemap list is in `backend/hub/views/public.py` → `sitemap_entries`; page titles/descriptions in `frontend/src/lib/seoData.js` → `PAGES` (see `docs/SEO.md`).
 
 ## 3. General rules
 
@@ -78,7 +78,7 @@ Findable
 2. Unique meta description under 155 chars (`useSeo({ description })`).
 3. Open Graph and Twitter tags: `useSeo` sets them. The default image `/og-card.png` is 1200×630.
 4. `robots.txt` allows public pages and blocks admin, dashboard, auth and API routes.
-5. The route is added to the sitemap list in `public.sitemap`.
+5. The route is added to `PAGES` in `seoData.js` and to the sitemap list in `public.sitemap_entries`.
 6. Meaningful images have descriptive `alt`; decorative ones have `alt=""`.
 7. No analytics (owner decision, 2026-12-05). If that changes, load it only from `loadAnalytics()` in `src/lib/consent.js`, so it runs after consent, and update the privacy policy.
 

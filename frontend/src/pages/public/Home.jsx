@@ -14,7 +14,8 @@ import { api } from "../../lib/api";
 import { BOOKING_MAX_PLAYERS, CONTACT, HOURS, MEMBER_PERKS, THEATRE, whatsappLink } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
 import { clean, fmtDate, fmtTime, inr, openHours, openStatus } from "../../lib/format";
-import { businessLd, useSeo } from "../../lib/seo";
+import { businessLd, pageMeta, useSeo, websiteLd } from "../../lib/seo";
+import { VisitInfo } from "../../components/VisitInfo";
 
 const WORDS = ["PS5 nights", "VR adventures", "racing sims", "board game battles", "match nights", "eSports clashes"];
 const COMBO_TEXT = "Hi DQD Gaming Hub! I'd like to know more about your combo packs.";
@@ -314,6 +315,7 @@ function Hero({ data, onGuestBook }) {
           {liveHH && <span className="pill ice"><Sparkles size={12} /> {liveHH.discount_percent}% off right now</span>}
         </motion.div>
         <h1 id="hero-title" className="hero-title">
+          <span className="eyebrow hero-place">Gaming lounge · Kadavanthra, Kochi</span>
           <span className="line"><motion.span variants={heroLine} custom={0}>Your crew.</motion.span></span>
           <span className="line"><motion.span variants={heroLine} custom={1}>Your screen.</motion.span></span>
           <span className="line accent"><motion.span variants={heroLine} custom={2}><RotatingWord /></motion.span></span>
@@ -469,6 +471,8 @@ function DesktopHome({ data, booker }) {
 
       <section className="container home-sec"><ReviewsTeaser /></section>
 
+      <section className="container home-sec"><VisitInfo /></section>
+
       {/* 7 — Motivate sign-up */}
       <section className="container home-sec"><MemberCTA /></section>
 
@@ -568,6 +572,7 @@ function MobileHome({ data, booker }) {
           <NewYearStrip className="ny-strip-m" />
           <motion.div className="hint" variants={heroFade} custom={-4}>{greet}{user ? `, ${user.first_name || "player"}` : ""}</motion.div>
           <h1 id="m-hero-title">
+            <span className="eyebrow hero-place">Gaming lounge · Kadavanthra, Kochi</span>
             <span className="hero-title-line" style={{ display: "block", overflow: "hidden" }}><motion.span style={{ display: "inline-block" }} variants={heroLine} custom={0}>Ready to</motion.span></span>
             <span className="rotating" style={{ overflow: "hidden" }}><motion.span style={{ display: "inline-block" }} variants={heroLine} custom={1}><RotatingWord />?</motion.span></span>
           </h1>
@@ -644,6 +649,7 @@ function MobileHome({ data, booker }) {
       <section className="m-sec" style={{ padding: "0 16px" }}><TheatreSection spaces={data?.spaces} booker={booker} compact /></section>
 
       <section className="m-sec" style={{ padding: "0 16px" }}><ReviewsTeaser compact /></section>
+      <section className="m-sec" style={{ padding: "0 16px" }}><VisitInfo compact /></section>
       <section className="m-sec" style={{ padding: "0 16px" }}><MemberCTA compact /></section>
 
       <section className="m-sec" style={{ padding: "0 16px" }}>
@@ -668,12 +674,7 @@ export default function Home() {
   }, [hash, data]);
   const booker = useBooker();
   const mobile = useIsMobile();
-  useSeo({
-    title: null,
-    description: "DQD Gaming Hub, Kochi — PS5, VR, racing simulators, PC eSports, board games, food & a private mini theatre. Book a gaming slot online in seconds.",
-    keywords: ["gaming lounge Kochi", "PS5 gaming Kadavanthra", "VR Kochi", "book gaming slot", "gaming cafe with food Kochi"],
-    jsonLd: businessLd(data?.site),
-  });
+  useSeo({ ...pageMeta("/", data?.site), jsonLd: [businessLd(data?.site), websiteLd()] });
   useEffect(() => {
     document.documentElement.classList.toggle("m-home-on", mobile);
     // The hero draws its own line composition, so the fixed page-wide lines are hidden on the home page.

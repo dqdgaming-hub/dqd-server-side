@@ -24,7 +24,8 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
-        .then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put("/", copy)); return res; })
+        // Only real pages refresh the offline copy (unknown URLs come back as 404).
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put("/", copy)); } return res; })
         .catch(() => caches.match("/").then((r) => r || Response.error())),
     );
     return;

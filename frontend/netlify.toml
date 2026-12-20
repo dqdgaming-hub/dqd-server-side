@@ -21,11 +21,88 @@
   status = 200
   force = true
 
-# Single-page app: every other path loads the app.
+# Public pages (home, /games, /faq …) have their own HTML with their own meta tags: scripts/prerender.mjs writes
+# them at build time, plus dist/_redirects (/games → /games.html), which Netlify applies before these rules.
+
+# App routes load the app shell (spa.html). Keep this list in step with the routes in src/App.jsx
+# (src/lib/seoData.test.js checks it).
+[[redirects]]
+  from = "/games/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/events/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/combos/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/spaces/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/booking/*"
+  to = "/spa.html"
+  status = 200
+
+# Published posters and invitations (QR codes point here; link previews use /share/p/<slug>)
+[[redirects]]
+  from = "/p/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/dashboard"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/dashboard/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/*"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/login"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/signup"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/forgot-password"
+  to = "/spa.html"
+  status = 200
+
+[[redirects]]
+  from = "/welcome"
+  to = "/spa.html"
+  status = 200
+
+# Anything else is unknown: the app shows its "page not found" screen, sent with a real 404 status
+# so search engines don't index junk URLs as copies of the home page.
 [[redirects]]
   from = "/*"
-  to = "/index.html"
-  status = 200
+  to = "/spa.html"
+  status = 404
 
 [[headers]]
   for = "/assets/*"

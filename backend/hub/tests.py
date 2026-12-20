@@ -2057,3 +2057,34 @@ class PosterTests(Base):
         self.assertEqual(self.client.get(f"/api/posters/{slug}").status_code, 404)
         self.assertEqual(self.client.get(f"/api/posters/{slug}.png").status_code, 404)
         self.assertNotIn(f"/p/{slug}", self.client.get("/sitemap.xml").content.decode())
+
+
+@override_settings(FRONTEND_URL="https://dqdgaming.com", **TEST_SETTINGS)
+class SitemapTests(TestCase):
+    """sitemap.xml lists every public page plus a page per active game, upcoming event, combo and screening space."""
+
+    def test_sitemap_lists_detail_pages_with_lastmod(self):
+        from hub.models import Event
+
+        cat = GameCategory.objects.get(slug="ps5")
+        game = Game.objects.create(category=cat, title="Sitemap Game", default_rate=100)
+        hidden = Game.objects.create(category=cat, title="Hidden Game", default_rate=100, status="suspended")
+        today = timezone.localdate()
+        upcoming = Event.objects.create(title="Cup", date=today + timedelta(days=3), start_time=time(18), end_time=time(22), price=100)
+        running = Event.objects.create(title="Long Cup", date=today - timedelta(days=1), end_date=today + timedelta(days=1),
+                                       start_time=time(18), end_time=time(22), price=100)
+        past = Event.objects.create(title="Old Cup", date=today - timedelta(days=5), start_time=time(18), end_time=time(22), price=100)
+        combo = ComboPack.objects.create(title="Squad", price=900, duration_hours=2, max_players=4)
+        space = Screen.objects.create(name="Theatre", space_type="streaming", hourly_rate=300, capacity=8)
+
+        r = self.client.get("/sitemap.xml")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/xml")
+        xml = r.content.decode()
+        for path in ["/", "/games", "/events", "/combos", "/spaces", "/faq", "/contact", f"/games/{game.uid}",
+                     f"/events/{upcoming.uid}", f"/events/{running.uid}", f"/combos/{combo.uid}", f"/spaces/{space.uid}"]:
+            self.assertIn(f"<loc>https://dqdgaming.com{path}</loc>", xml)
+        for gone in [f"/games/{hidden.uid}", f"/events/{past.uid}", "/signup", "/login", "/admin", "/dashboard"]:
+            self.assertNotIn(f"https://dqdgaming.com{gone}<", xml)
+        self.assertIn(f"<loc>https://dqdgaming.com/games/{game.uid}</loc><lastmod>{today.isoformat()}</lastmod>", xml)
+        self.assertIn("<loc>https://dqdgaming.com/privacy</loc><lastmod>2026-12-20</lastmod>", xml)

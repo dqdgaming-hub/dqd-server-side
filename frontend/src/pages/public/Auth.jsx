@@ -217,7 +217,7 @@ export function LoginPage() {
   const { googleId } = useSite() || {};
   const nav = useNavigate();
   const loc = useLocation();
-  useSeo({ title: "Sign in", description: "Sign in to DQD Gaming Hub with your email or mobile number to book gaming slots, see e-tickets and loyalty points.", keywords: ["DQD Gaming login", "gaming slot booking account"] });
+  useSeo({ title: "Sign in", description: "Sign in to DQD Gaming Hub with your email or mobile number to book gaming slots, see e-tickets and loyalty points.", noindex: true });
   useEffect(() => { if (user) nav(homeFor(user), { replace: true }); }, [user]); // eslint-disable-line
 
   // The account decides where to go: players → dashboard, staff → admin console.
@@ -370,7 +370,7 @@ export function SignupPage() {
   const { signIn } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
-  useSeo({ title: "Create account", description: "Create a free DQD Gaming Hub account — earn loyalty points, get instant e-tickets and a birthday treat.", keywords: ["DQD Gaming sign up", "gaming loyalty points Kochi"] });
+  useSeo({ title: "Create account", description: "Create a free DQD Gaming Hub account — earn loyalty points, get instant e-tickets and a birthday treat.", noindex: true });
   useEffect(() => { if (cool <= 0) return; const t = setTimeout(() => setCool((c) => c - 1), 1000); return () => clearTimeout(t); }, [cool]);
   const f = (k) => ({ value: form[k], onChange: (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((x) => ({ ...x, [k]: undefined })); } });
 

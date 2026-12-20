@@ -14,11 +14,16 @@ export const BRAND = {
   foundedYear: 2025,
 };
 
+/** The public site address. Canonical URLs, the sitemap and link previews all use it (set VITE_SITE_URL to change it). */
+export const SITE_URL = String(import.meta.env?.VITE_SITE_URL || "https://dqdgaming.com").replace(/\/+$/, "");
+
 export const CONTACT = {
   phone: "+91 79471 05311",
   whatsapp: "917947105311",
   email: "dqdgaminghub.web@gmail.com",
   address: "Kadavanthra Jn, Opposite KR Bakers, Ernakulam, Kochi - 682020",
+  // The same address in parts, for search engines (schema.org PostalAddress). Keep it in step with `address`.
+  postal: { street: "Kadavanthra Jn, Opposite KR Bakers", area: "Kadavanthra", locality: "Kochi", district: "Ernakulam", postalCode: "682020" },
   // Pin: Kadavanthra Junction, opposite KR Bakers, Kochi 682020. Adjust lat/lng if you move the pin in Google Maps.
   map: { lat: 9.96655, lng: 76.29861, zoom: 18, label: "DQD Gaming Hub, Kadavanthra Junction, Kochi" },
   mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=9.96655,76.29861",
@@ -53,17 +58,9 @@ export const NAV_LINKS = [
 ];
 
 export const FOOTER_COLUMNS = [
-  { h: "Play", links: [["/games", "All games"], ["/events", "Events & tournaments"], ["/combos", "Combo packs"], ["/#theatre", "Private mini theatre"], ["/happy-hours", "Happy hours"], ["/menu", "Food & drinks"], ["/arcade", "Free arcade"]] },
+  { h: "Play", links: [["/games", "All games"], ["/events", "Events & tournaments"], ["/combos", "Combo packs"], ["/spaces", "Private screening space"], ["/happy-hours", "Happy hours"], ["/menu", "Food & drinks"], ["/arcade", "Free arcade"]] },
   { h: "Company", links: [["/about", "About us"], ["/contact", "Contact us"], ["/faq", "FAQ"], ["/reviews", "Reviews"], ["/feedback", "Leave feedback"], ["/signup", "Create account"]] },
   { h: "Policies", links: [["/rules", "House rules"], ["/terms", "Terms & conditions"], ["/privacy", "Privacy policy"], ["/cancellation-policy", "Cancellation & refunds"]] },
-];
-
-export const SEO_KEYWORDS = [
-  "DQD Gaming", "DQD Gaming Hub", "gaming cafe Kochi", "gaming lounge Ernakulam", "PS5 gaming centre Kochi",
-  "VR gaming Kochi", "racing simulator Kochi", "esports arena Kerala", "board game cafe Kochi", "game zone near me",
-  "gaming zone Kadavanthra", "birthday party gaming Kochi", "private screening room Kochi", "watch IPL with friends Kochi", "private movie room rental",
-  "PlayStation 5 hourly rental", "book gaming slot online", "gaming events Kochi",
-  "EA FC tournament Kerala", "happy hour gaming", "group gaming combo offers", "couple date ideas Kochi",
 ];
 
 export const MEMBER_PERKS = [
@@ -71,15 +68,6 @@ export const MEMBER_PERKS = [
   { icon: "Ticket", title: "Instant e-tickets", text: "PDF ticket with QR straight to your inbox — walk in, scan, play." },
   { icon: "BadgePercent", title: "Members-only offers", text: "First dibs on combo drops, event seats and birthday treats." },
   { icon: "History", title: "Booking history", text: "Rebook your favourite setup in two taps." },
-];
-
-export const FAQ = [
-  ["Do I need an account to book?", "No. Tap “Book without sign in” and we'll confirm on WhatsApp. Members get instant e-tickets, loyalty points and better offers."],
-  ["How do I pay?", "Payment is collected at the venue (cash, UPI or card). After booking, please call us to confirm your slot."],
-  ["Can I bring my own game or snacks?", "Outside food is not allowed. You're welcome to bring your own controller or game disc — our team will help set it up."],
-  ["Is there an age limit?", "Everyone's welcome. Under-13s need an adult with them; age-rated games follow PEGI/ESRB ratings."],
-  ["Can I book the private screening space?", "Yes — message us on WhatsApp with the date, time and group size. It is your private room by the hour to watch sports, movies or series on your own accounts. We do not provide OTT subscriptions, movies or shows."],
-  ["How do I cancel?", "Cancel from your dashboard up to the start time, or call us. See the cancellation policy for details."],
 ];
 
 export const SHARE_TEXT = {

@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 
-import { BRAND, CONTACT, HOURS, SEO_KEYWORDS } from "./constants";
+import { BRAND } from "./constants";
+import { canonicalUrl, DEFAULT_IMAGE, fullTitle, ldDocument } from "./seoData";
 
-const SITE = BRAND.name;
-const BASE_KEYWORDS = SEO_KEYWORDS;
+// JSON-LD builders live in seoData.js (pure, shared with the build-time prerender); re-exported for the pages.
+export { breadcrumbLd, businessLd, eventLd, faqLd, itemLd, itemListLd, pageMeta, trailFor, websiteLd } from "./seoData";
 
 function setMeta(attr, key, content) {
   if (!content) return;
@@ -26,24 +27,33 @@ function setLink(rel, href) {
   el.setAttribute("href", href);
 }
 
-/** Per-page title, description, keywords, Open Graph, Twitter, canonical and optional JSON-LD. */
-export function useSeo({ title, description, keywords = [], image, jsonLd, noindex } = {}) {
+/**
+ * Per-page title, description, Open Graph, Twitter, canonical and JSON-LD.
+ * `title` is the part before "· DQD Gaming Hub" (null = the home page title). `path` overrides the canonical path.
+ * `jsonLd` is one node or a list of nodes (see seoData.js); they're written as one @graph document.
+ * The build step writes the same tags into each public page's HTML (scripts/prerender.mjs); this keeps them right
+ * as people move around the app.
+ */
+export function useSeo({ title, description, image, jsonLd, noindex, path } = {}) {
+  const ld = jsonLd ? JSON.stringify(ldDocument(jsonLd)) : "";
   useEffect(() => {
-    // Titles stay under 60 characters with the brand at the end ("Page · DQD Gaming Hub").
-    const full = title ? `${title} · ${SITE}` : `Gaming Lounge in Kochi: PS5, VR & Sims · ${SITE}`;
+    const full = fullTitle(title);
     const desc = description || BRAND.description;
-    const url = window.location.origin + window.location.pathname;
-    const img = image || `${window.location.origin}/og-card.png`;
+    const url = canonicalUrl(path ?? window.location.pathname);
+    const img = image || DEFAULT_IMAGE;
     document.title = full;
     setMeta("name", "description", desc);
-    setMeta("name", "keywords", [...keywords, ...BASE_KEYWORDS].join(", "));
+    document.head.querySelector('meta[name="keywords"]')?.remove();
     setMeta("name", "robots", noindex ? "noindex, nofollow" : "index, follow, max-image-preview:large");
     setMeta("property", "og:title", full);
     setMeta("property", "og:description", desc);
     setMeta("property", "og:url", url);
     setMeta("property", "og:image", img);
+    // The size tags describe the default card only; an item photo has its own size.
+    if (image) document.head.querySelectorAll('meta[property^="og:image:"]').forEach((el) => el.remove());
+    else { setMeta("property", "og:image:width", "1200"); setMeta("property", "og:image:height", "630"); }
     setMeta("property", "og:type", "website");
-    setMeta("property", "og:site_name", SITE);
+    setMeta("property", "og:site_name", BRAND.name);
     setMeta("property", "og:locale", "en_IN");
     setMeta("name", "twitter:card", "summary_large_image");
     setMeta("name", "twitter:title", full);
@@ -51,54 +61,14 @@ export function useSeo({ title, description, keywords = [], image, jsonLd, noind
     setMeta("name", "twitter:image", img);
     setLink("canonical", url);
     let script = document.getElementById("ld-page");
-    if (jsonLd) {
+    if (ld && ld !== "null") {
       if (!script) {
         script = document.createElement("script");
         script.type = "application/ld+json";
         script.id = "ld-page";
         document.head.appendChild(script);
       }
-      script.textContent = JSON.stringify(jsonLd);
+      script.textContent = ld;
     } else if (script) script.remove();
-  }, [title, description, image, noindex, JSON.stringify(keywords), JSON.stringify(jsonLd)]); // eslint-disable-line
-}
-
-export function businessLd(site) {
-  return {
-    "@context": "https://schema.org",
-    "@type": "EntertainmentBusiness",
-    "@id": window.location.origin + "/#business",
-    name: site?.venue || SITE,
-    alternateName: ["DQD Gaming", "DQD Gaming Hub Kochi"],
-    url: window.location.origin,
-    logo: window.location.origin + "/logo.png",
-    image: window.location.origin + "/og-card.png",
-    telephone: site?.phone || CONTACT.phone,
-    address: { "@type": "PostalAddress", streetAddress: site?.address || CONTACT.address, addressLocality: BRAND.city, addressRegion: BRAND.region, addressCountry: BRAND.country },
-    priceRange: "₹₹",
-    openingHoursSpecification: [{
-      "@type": "OpeningHoursSpecification",
-      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-      opens: `${String(site?.open_hour ?? HOURS.open).padStart(2, "0")}:00`,
-      closes: `${String((site?.close_hour ?? HOURS.close) % 24).padStart(2, "0")}:00`,
-    }],
-    sameAs: [`https://wa.me/${site?.whatsapp || CONTACT.whatsapp}`, CONTACT.instagram],
-  };
-}
-
-export function eventLd(e, site) {
-  return {
-    "@context": "https://schema.org",
-    "@type": "Event",
-    name: e.title,
-    description: e.tagline || e.description,
-    startDate: `${e.date}T${e.start_time}`,
-    endDate: `${e.end_date || e.date}T${e.end_time}`,
-    eventStatus: "https://schema.org/EventScheduled",
-    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
-    image: e.image_url ? [e.image_url] : undefined,
-    location: { "@type": "Place", name: site?.venue || SITE, address: site?.address || CONTACT.address },
-    offers: { "@type": "Offer", price: e.price, priceCurrency: "INR", availability: e.seats_left > 0 ? "https://schema.org/InStock" : "https://schema.org/SoldOut", url: window.location.href },
-    organizer: { "@type": "Organization", name: SITE, url: window.location.origin },
-  };
+  }, [title, description, image, noindex, path, ld]);
 }

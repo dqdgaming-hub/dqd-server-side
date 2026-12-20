@@ -314,14 +314,14 @@ export function FallbackImg({ src, fallback, alt = "", ...rest }) {
   return <img src={cur} alt={alt} loading="lazy" decoding="async" onError={() => { if (cur !== fallback) setCur(fallback); }} {...rest} />;
 }
 
-export function ItemArt({ item, icon, kind, ratio = "16/10", radius = 20, children, eager }) {
+export function ItemArt({ item, icon, kind, ratio = "16/10", radius = 20, children, eager, alt }) {
   const k = kind || KIND_BY_ICON[icon] || (item?.space_type === "streaming" ? "space" : item?.category && item?.price !== undefined && item?.is_veg !== undefined ? "food" : "game");
   const fb = fallbackImage(k, item);
   const [src, setSrc] = useState(item?.image_url || fb);
   useEffect(() => setSrc(item?.image_url || fb), [item?.image_url, fb]);
   return (
     <div style={{ position: "relative", aspectRatio: ratio, borderRadius: radius, overflow: "hidden", background: "var(--surface-2)" }}>
-      <img src={src} alt={clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} decoding="async"
+      <img src={src} alt={alt ?? clean(item?.title || item?.name || "")} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} decoding="async"
         onError={() => { if (src !== fb) setSrc(fb); }}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
       {children}

@@ -1,14 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#1d2226" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#5C6368" media="(prefers-color-scheme: light)" />
+    <!-- Default search and link-preview tags. After `vite build`, scripts/prerender.mjs replaces this block in each
+         public page's own HTML file (title, description, canonical, Open Graph, JSON-LD from src/lib/seoData.js).
+         This default stays in spa.html, the shell for app routes; useSeo updates the tags in the browser. -->
+    <!-- seo:start -->
+    <title>Gaming Lounge in Kochi: PS5, VR &amp; Sims · DQD Gaming Hub</title>
     <meta name="description" content="Book PS5, VR, racing sims, PC eSports, board games and a private mini theatre at DQD Gaming Hub, Kochi. Events, happy hours and loyalty rewards." />
-    <!-- Default link-preview tags for crawlers that don't run JavaScript (each page updates them in the browser). -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DQD Gaming Hub" />
+    <meta property="og:locale" content="en_IN" />
     <meta property="og:title" content="Gaming Lounge in Kochi: PS5, VR &amp; Sims · DQD Gaming Hub" />
     <meta property="og:description" content="Book PS5, VR, racing sims, PC eSports, board games and a private mini theatre at DQD Gaming Hub, Kochi." />
     <meta property="og:image" content="https://dqdgaming.com/og-card.png" />
@@ -16,6 +21,7 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://dqdgaming.com/og-card.png" />
+    <!-- seo:end -->
     <!-- Installable app (Chrome / Edge / Android): manifest + icons; the splash uses background_color + the 512px icon -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Tab icon: logo on a rounded tile (transparent corners). ?v= forces browsers to drop the old square icon. -->
@@ -54,7 +60,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <!-- Wordmark font: subset to just the letters in "DQD GAMING HUB" (a few KB). -->
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&text=DQDGAMINHUB%20&display=swap" rel="stylesheet" />
-    <title>Gaming Lounge in Kochi: PS5, VR &amp; Sims · DQD Gaming Hub</title>
     <style>
       html, body { margin: 0; background: #E6E9EB; }
       html[data-theme="dark"], html[data-theme="dark"] body { background: #4A5155; }
