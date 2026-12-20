@@ -20,7 +20,7 @@ from hub.serializers import (CategorySerializer, ComboSerializer, EventSerialize
 from hub.services import seasons
 from hub.services import birthday_offer, pubcache
 from hub.services.booking import day_slots, get_item, quote, validate_request
-from hub.services.files import read_file
+from hub.services import files
 from hub.services.logs import log
 from hub.services.net import client_ip, device_info
 from hub.services.phone import normalize_phone, whatsapp_link
@@ -47,7 +47,7 @@ def site_info():
 
 
 def _menu():
-    return m.MenuItem.objects.filter(status="active").select_related("image")
+    return m.MenuItem.objects.filter(status="active")
 
 
 @api_view(["GET"])
@@ -59,11 +59,11 @@ def menu(request):
 
 def _spaces():
     # A space shows on the website once it has an hourly price (the default Mini Theatre starts unpriced).
-    return m.Screen.objects.filter(space_type="streaming", status="active", hourly_rate__gt=0).select_related("image")
+    return m.Screen.objects.filter(space_type="streaming", status="active", hourly_rate__gt=0)
 
 
 def _games():
-    return m.Game.objects.filter(status="active").select_related("category", "image").prefetch_related("hour_rates", "duration_prices")
+    return m.Game.objects.filter(status="active").select_related("category").prefetch_related("hour_rates", "duration_prices")
 
 
 def _events_upcoming():
@@ -307,21 +307,15 @@ def guest_lead(request):
 
 
 # ───────────── encrypted file delivery ─────────────
-@cache_control(max_age=86400, private=False)
-def serve_file(request, pk):
-    """Public images only (backups are never served here). Files are immutable — a new upload gets a new id —
-    so browsers and CDNs may cache them for a year."""
-    etag = f'"{pk}"'
-    if request.META.get("HTTP_IF_NONE_MATCH") == etag:
-        resp = HttpResponse(status=304)
-    else:
-        f = get_object_or_404(m.StoredFile, pk=pk, kind="image")
-        resp = HttpResponse(read_file(f), content_type=f.content_type)
-    resp["ETag"] = etag
-    resp["Cache-Control"] = "public, max-age=31536000, immutable"
-    resp["X-Content-Type-Options"] = "nosniff"
-    resp["Cross-Origin-Resource-Policy"] = "cross-origin"
-    return resp
+def serve_file(request, pk, variant=None):
+    """Public images only (backups and attachments are never served here). Files are immutable — a new upload gets
+    a new id — so browsers and CDNs may cache them for a year. /api/files/<id>/thumb and /medium are smaller copies."""
+    if variant and variant not in dict(files.VARIANTS):
+        raise Http404
+    if files.not_modified(request, files.etag_for(pk, variant)):  # revalidation without touching the database
+        return files.respond(request, m.StoredFile(pk=pk, content_type="image/webp", kind="image"), variant, public=True)
+    f = get_object_or_404(m.StoredFile.objects.defer("data"), pk=pk, kind="image")
+    return files.respond(request, f, variant, public=True)
 
 
 @api_view(["GET"])
@@ -458,7 +452,7 @@ def _google_reviews():
 def reviews(request):
     """Reviews page: Google (if configured) + reviews visitors left here that staff published."""
     st = m.SiteSetting.get()
-    pub = m.Feedback.objects.filter(published=True).exclude(message="").select_related("user", "user__avatar").order_by("-created_at")[:60]
+    pub = m.Feedback.objects.filter(published=True).exclude(message="").select_related("user").order_by("-created_at")[:60]
     rated = m.Feedback.objects.filter(published=True).exclude(rating=None)
     return Response({
         "google": _google_reviews(),
@@ -470,7 +464,7 @@ def reviews(request):
             "reviews": [{
                 "id": str(f.uid), "name": (f.user.full_name if f.user else f.name) or "Guest", "rating": f.rating, "text": f.message,
                 "created_at": f.created_at,
-                "avatar_url": file_url(f.user.avatar) if f.user and f.user.avatar_id else None,
+                "avatar_url": file_url(f.user.avatar_id) if f.user else None,
                 "avatar_preset": f.user.avatar_preset if f.user else "",
             } for f in pub],
         },

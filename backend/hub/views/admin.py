@@ -239,7 +239,7 @@ class CatalogViewSet(viewsets.ModelViewSet):
 
 
 class GameViewSet(CatalogViewSet):
-    queryset = m.Game.objects.select_related("category", "image").prefetch_related("hour_rates", "duration_prices")
+    queryset = m.Game.objects.select_related("category").prefetch_related("hour_rates", "duration_prices")
     serializer_class = s.GameSerializer
     feature_key, label = "games", "game"
 
@@ -321,19 +321,19 @@ class ScreenViewSet(CatalogViewSet):
 
 
 class EventViewSet(CatalogViewSet):
-    queryset = m.Event.objects.select_related("image").prefetch_related("games")
+    queryset = m.Event.objects.prefetch_related("games")
     serializer_class = s.EventSerializer
     feature_key, label = "events", "event"
 
 
 class ComboViewSet(CatalogViewSet):
-    queryset = m.ComboPack.objects.select_related("image").prefetch_related("games")
+    queryset = m.ComboPack.objects.prefetch_related("games")
     serializer_class = s.ComboSerializer
     feature_key, label = "combos", "combo"
 
 
 class MenuItemViewSet(CatalogViewSet):
-    queryset = m.MenuItem.objects.select_related("image")
+    queryset = m.MenuItem.objects.all()
     serializer_class = s.MenuItemSerializer
     feature_key, label = "menu", "menu_item"
     search_fields = ("name", "description")
@@ -580,7 +580,7 @@ def categories(request):
 
 # ───────────────────────── bookings ─────────────────────────
 def _bookings_qs():
-    return m.Booking.objects.select_related("user", "game__image", "event__image", "combo__image", "screen").prefetch_related("player_list")
+    return m.Booking.objects.select_related("user", "game", "event", "combo", "screen").prefetch_related("player_list")
 
 
 @api_view(["GET", "POST"])
@@ -1436,7 +1436,7 @@ def _birthday_row(u, today, st):
         "id": str(u.id), "name": u.full_name, "first_name": u.first_name, "role": u.role, "email": u.email,
         "phone": u.phone, "dob": u.dob, "next": nxt, "days_to_go": (nxt - today).days, "days_since": recent,
         "turning": nxt.year - u.dob.year, "loyalty_points": u.loyalty_points, "treat_used": used,
-        "avatar_url": s.file_url(u.avatar), "avatar_preset": u.avatar_preset,
+        "avatar_url": s.file_url(u.avatar_id), "avatar_preset": u.avatar_preset,
     }
 
 
@@ -1460,7 +1460,7 @@ def birthdays(request):
         log(request, "birthday_treat_updated", "settings", "birthdays", percent=st.birthday_discount_percent,
             window=st.birthday_discount_window)
     today = timezone.localdate()
-    people = m.User.objects.filter(status="active").exclude(dob=None).select_related("avatar")
+    people = m.User.objects.filter(status="active").exclude(dob=None)
     audience = request.query_params.get("audience")
     if audience in ("user", "staff"):
         people = people.filter(role="user") if audience == "user" else people.exclude(role="user")
@@ -1488,7 +1488,7 @@ def staff_birthdays(request):
     """Staff/admin birthdays today (for the on-screen pop-up) and in the next 7 days."""
     today = timezone.localdate()
     st = m.SiteSetting.get()
-    staff = m.User.objects.filter(role__in=["admin", "super_admin"], status="active").exclude(dob=None).select_related("avatar")
+    staff = m.User.objects.filter(role__in=["admin", "super_admin"], status="active").exclude(dob=None)
     rows = sorted((_birthday_row(u, today, st) for u in staff), key=lambda r: r["days_to_go"])
     me = str(request.user.id)
     return Response({
@@ -1587,7 +1587,7 @@ def online_now(request):
     """Who is signed in right now (active in the last few minutes), with device, IP and sign-in time."""
     from hub.services import sessions
 
-    rows = [sessions.row(x) for x in sessions.online_qs().select_related("user", "user__avatar")]
+    rows = [sessions.row(x) for x in sessions.online_qs().select_related("user")]
     people = {}
     for r in rows:  # newest session per person; count their devices
         uid = r["user"]["id"]
@@ -1595,7 +1595,7 @@ def online_now(request):
             people[uid] = {**r, "devices": 0}
         people[uid]["devices"] += 1
     online = sorted(people.values(), key=lambda r: (r["user"]["role"] == "user", -r["last_seen_at"].timestamp()))
-    recent = m.LoginSession.objects.filter(created_at__gte=timezone.now() - timedelta(hours=24)).select_related("user", "user__avatar")[:30]
+    recent = m.LoginSession.objects.filter(created_at__gte=timezone.now() - timedelta(hours=24)).select_related("user")[:30]
     return Response({
         "window_minutes": sessions.ONLINE_MINUTES,
         "counts": {"total": len(online), "staff": sum(1 for r in online if r["user"]["role"] != "user"),
@@ -1692,15 +1692,15 @@ def firewall_rule(request, pk):
 @permission_classes([feature("backups")])
 def backup_download(request, pk):
     """Download a backup kept (encrypted) in the database."""
-    from hub.services.files import read_file
+    from hub.services import files
 
-    rec = get_object_or_404(m.BackupRecord.objects.select_related("file"), uid=pk)
+    rec = get_object_or_404(m.BackupRecord.objects.select_related("file").defer("file__data"), uid=pk)
     if not rec.file:
         raise ValidationError({"detail": "This backup's file isn't stored (restore uploads are never kept)."})
     log(request, "backup_downloaded", "backup", rec.file_name, level="warning")
-    resp = HttpResponse(read_file(rec.file), content_type="application/octet-stream")
-    resp["Content-Disposition"] = f'attachment; filename="{rec.file_name}"'
-    resp["Access-Control-Expose-Headers"] = "Content-Disposition"
+    resp = files.respond(request._request, rec.file, attachment=True, filename=rec.file_name)
+    resp["Content-Type"] = "application/octet-stream"
+    resp["Cache-Control"] = "private, no-store"  # backups never sit in a browser cache
     return resp
 
 
@@ -1742,11 +1742,10 @@ def broadcast_preview(request):
 @permission_classes([feature("notify")])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 def broadcasts_view(request):
-    from hub.services import broadcasts
-    from hub.services.files import store_bytes
+    from hub.services import broadcasts, files
 
     if request.method == "GET":
-        qs = m.Broadcast.objects.select_related("attachment", "created_by").prefetch_related("items")
+        qs = m.Broadcast.objects.select_related("attachment", "created_by").defer("attachment__data").prefetch_related("items")
         try:
             limit = min(int(request.query_params.get("limit", 20)), 100)
             offset = max(int(request.query_params.get("offset", 0)), 0)
@@ -1769,7 +1768,7 @@ def broadcasts_view(request):
     if not users:
         raise ValidationError({"audience": "No players match — change the filters."})
     upload = broadcasts.check_attachment(request.FILES.get("attachment"))
-    att = store_bytes(upload.name, upload.read(), upload.content_type or "application/octet-stream", kind="file", user=request.user) if upload else None
+    att = files.save_file(upload, request.user, field="attachment", max_size=broadcasts.MAX_ATTACHMENT) if upload else None
     b = broadcasts.deliver_to(users, subject=subject, message=message, channels=channels, attachment=att, by=request.user,
                               link=(request.data.get("link") or "").strip()[:255], audience=spec)
     log(request, "broadcast_sent", "notify", subject, recipients=len(users), channels=channels, attachment=bool(att))
@@ -1779,14 +1778,12 @@ def broadcasts_view(request):
 @api_view(["GET"])
 @permission_classes([feature("notify")])
 def broadcast_attachment(request, pk):
-    from hub.services.files import read_file
+    from hub.services import files
 
-    b = get_object_or_404(m.Broadcast.objects.select_related("attachment"), uid=pk)
+    b = get_object_or_404(m.Broadcast.objects.select_related("attachment").defer("attachment__data"), uid=pk)
     if not b.attachment_id:
         raise ValidationError({"detail": "No attachment."})
-    resp = HttpResponse(read_file(b.attachment), content_type=b.attachment.content_type or "application/octet-stream")
-    resp["Content-Disposition"] = f'attachment; filename="{b.attachment.name}"'
-    return resp
+    return files.respond(request._request, b.attachment, attachment=True)
 
 
 @api_view(["POST"])

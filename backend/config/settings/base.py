@@ -224,8 +224,13 @@ LOYALTY_POINTS_PER_HOUR = env_int("LOYALTY_POINTS_PER_HOUR", 100)
 OTP_TTL_MINUTES = env_int("OTP_TTL_MINUTES", 10)
 
 # ── Encryption & backups ───────────────────────────────
-# Uploaded files are encrypted at rest inside the database with this key.
+# Uploaded files are compressed + encrypted at rest (AES-256-GCM) inside the database with this key.
+# Rotation: move the old key into FILE_ENCRYPTION_KEYS_OLD (comma separated, still readable), put a new key here,
+# then run `manage.py files_migrate --apply --rotate`. Generate a key: python -c "import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
 FILE_ENCRYPTION_KEY = env("FILE_ENCRYPTION_KEY", "")
+FILE_ENCRYPTION_KEYS_OLD = env("FILE_ENCRYPTION_KEYS_OLD", "")
+# Decrypted hot public images kept in each web process (MB).
+FILE_LRU_MB = env_int("FILE_LRU_MB", 32)
 # Backup files are encrypted with this passphrase. Keep it safe: without it a backup cannot be restored.
 BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", "")
 BACKUP_DIR = BASE_DIR / "backups"

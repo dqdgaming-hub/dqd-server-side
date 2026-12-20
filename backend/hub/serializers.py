@@ -9,7 +9,10 @@ from hub.services.phone import normalize_phone
 
 
 def file_url(f):
-    return f"{settings.API_PUBLIC_URL}/api/files/{f.pk}" if f else None
+    """Public URL of a stored image. Accepts the file or just its id (pass `obj.image_id` so the image blob is never
+    loaded from the database). Smaller copies: <url>/thumb (320 px) and <url>/medium (800 px)."""
+    pk = getattr(f, "pk", f)
+    return f"{settings.API_PUBLIC_URL}/api/files/{pk}" if pk else None
 
 
 class PublicId(serializers.Serializer):
@@ -46,7 +49,7 @@ class ImageMixin(serializers.Serializer):
     image_url = serializers.SerializerMethodField()
 
     def get_image_url(self, obj):
-        return file_url(obj.image)
+        return file_url(obj.image_id)
 
 
 # ───────────────────────── users ─────────────────────────
@@ -56,7 +59,7 @@ class AvatarMixin(serializers.Serializer):
     avatar_url = serializers.SerializerMethodField()
 
     def get_avatar_url(self, obj):
-        return file_url(obj.avatar)
+        return file_url(obj.avatar_id)
 
     def validate_avatar_preset(self, v):
         if v not in m.AVATAR_PRESETS:
@@ -321,7 +324,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
     def get_item_image(self, obj):
         item = obj.item
-        return file_url(item.image) if item else None
+        return file_url(item.image_id) if item else None
 
 
 class BookingRequestSerializer(serializers.Serializer):

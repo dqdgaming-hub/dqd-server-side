@@ -39,6 +39,7 @@ urlpatterns = [
     path("stats", public.stats),
     path("track/guest-booking", public.guest_lead),
     path("files/<uuid:pk>", public.serve_file),
+    path("files/<uuid:pk>/<slug:variant>", public.serve_file),
     path("season", public.season),
     path("feedback", public.feedback),
     path("menu", public.menu),

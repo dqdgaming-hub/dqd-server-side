@@ -22,7 +22,7 @@ from hub.services.tickets import qr_png, read_share_token, ticket_pdf, ticket_to
 
 
 def _base_qs():
-    return Booking.objects.select_related("user", "game__image", "event__image", "combo__image", "screen").prefetch_related("player_list")
+    return Booking.objects.select_related("user", "game", "event", "combo", "screen").prefetch_related("player_list")
 
 
 @api_view(["GET", "POST"])
@@ -142,7 +142,7 @@ def _note(n):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_notifications(request):
-    qs = m.Notification.objects.filter(user=request.user).select_related("broadcast__attachment")
+    qs = m.Notification.objects.filter(user=request.user).select_related("broadcast__attachment").defer("broadcast__attachment__data")
     return Response({"unread": qs.filter(read_at=None).count(), "results": [_note(n) for n in qs[:50]]})
 
 
@@ -160,15 +160,13 @@ def read_notifications(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def notification_attachment(request, pk):
-    from django.http import HttpResponse
     from django.shortcuts import get_object_or_404
 
-    from hub.services.files import read_file
+    from hub.services import files
 
-    n = get_object_or_404(m.Notification.objects.select_related("broadcast__attachment"), uid=pk, user=request.user)
+    n = get_object_or_404(m.Notification.objects.select_related("broadcast__attachment").defer("broadcast__attachment__data"),
+                          uid=pk, user=request.user)
     att = n.broadcast.attachment if n.broadcast_id and n.broadcast else None
     if not att:
         return Response({"detail": "No attachment."}, status=404)
-    resp = HttpResponse(read_file(att), content_type=att.content_type or "application/octet-stream")
-    resp["Content-Disposition"] = f'attachment; filename="{att.name}"'
-    return resp
+    return files.respond(request._request, att, attachment=True)
