@@ -1,0 +1,15 @@
+# Dependencies & builds
+node_modules/
+dist/
+
+# Env files — only the example is committed
+.env
+.env.*
+
+# Logs / editors / OS
+npm-debug.log*
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

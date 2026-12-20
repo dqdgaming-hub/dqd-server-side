@@ -1,0 +1,12 @@
+{% autoescape off %}{{ title }}{% if name %}, {{ name }}{% endif %}!
+{{ title_ml }}
+
+{{ festival_line }}
+{% if festival_line_ml %}{{ festival_line_ml }}
+{% endif %}
+{{ wish }}
+
+"{{ quote }}" — {{ quote_by }}
+
+With love and warm wishes,
+Your {{ venue }} family{% endautoescape %}

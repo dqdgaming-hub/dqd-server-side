@@ -1,0 +1,33 @@
+# Root ignore list (backend/ and frontend/ have their own as well). Local repository only.
+
+# Secrets & local data: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+db.sqlite3
+*.sqlite3
+backups/
+*.dqdbak
+
+# Dependencies, builds, caches
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+.venv/
+
+# Scratch, local backups and old repository pointers
+tmp/
+brand-backup-*/
+.git-old-pointer
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

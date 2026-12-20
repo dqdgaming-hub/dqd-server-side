@@ -1,0 +1,7 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">{{ heading }}</h1>
+<p style="margin:0 0 16px;color:#c4cad5;font-size:15px;line-height:1.6;">Attached is the encrypted backup <strong style="color:#fff;">{{ file_name }}</strong> ({{ size_kb }} KB) covering <strong style="color:#fff;">{{ period }}</strong>.</p>
+<div style="background:#1b1e26;border:1px solid #262a35;border-radius:14px;padding:14px 16px;color:#c4cad5;font-size:13px;line-height:1.6;">
+  Store it somewhere safe. To restore: Admin &rarr; Backups &rarr; Restore, then upload this file. It can only be opened with your backup passphrase.
+</div>
+{% endblock %}

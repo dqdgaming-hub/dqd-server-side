@@ -1,0 +1,12 @@
+{% include "emails/_festival_open.html" with preview=headline %}
+    <h1 style="margin:0;font-size:30px;line-height:1.25;color:{{ theme.accent }};font-weight:700;">{{ title }}{% if name %}, {{ name }}{% endif %}!</h1>
+    <p style="margin:8px 0 22px;font-size:19px;color:{{ theme.accent2 }};font-family:'Noto Sans Malayalam','Manjari',sans-serif;">{{ title_ml }}</p>
+  </td></tr>
+  <tr><td style="padding:0 6px;font-size:16.5px;line-height:1.75;color:{{ theme.ink }};">
+    <p style="margin:0 0 12px;font-size:19px;font-weight:700;">{{ headline }}</p>
+    <p style="margin:0 0 18px;">{{ body }}</p>
+    <p style="margin:0 0 6px;">Pick a time here: <a href="{{ link }}" style="color:{{ theme.accent }};font-weight:700;">{{ site }}</a> — or just reply to this mail.</p>
+    <p style="margin:22px 0 0;">Warm wishes,<br><strong style="color:{{ theme.accent }};">The {{ venue }} team</strong></p>
+  </td></tr>
+  <tr><td style="text-align:center;padding:0 6px;">
+{% include "emails/_festival_close.html" %}

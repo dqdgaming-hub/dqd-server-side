@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+
+# Private areas: dashboards, the admin console, sign-in flows and the API
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /forgot-password
+Disallow: /welcome
+Disallow: /booking/
+Disallow: /api/
+Disallow: /share/
+
+# Must be a full URL. Change it if the site moves to another domain.
+Sitemap: https://dqdgaming.com/sitemap.xml
