@@ -331,6 +331,33 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 14px; }
 @keyframes shimmer { to { background-position: -200% 0; } }
+/* no flicker: placeholders keep their space but only fade in after ~180 ms, so quick loads never flash them */
+.skeleton { animation: skel-in .3s var(--ease) .18s both, shimmer 1.4s linear .18s infinite; }
+@keyframes skel-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: skel-in .01s linear .18s both; background: var(--surface-2); } }
+/* layout-shaped placeholders (SkeletonTable / SkeletonCards / SkeletonStats in ui.jsx) */
+.skel-table { padding: 4px 0; }
+.skel-row { display: flex; align-items: center; gap: 18px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.skel-row:last-child { border-bottom: 0; }
+.skel-row.head { padding-block: 12px; background: var(--surface-2); }
+.skel-row > * { flex: 1 1 0; }
+.skel-cards { display: grid; gap: 14px; }
+.skel-card { display: grid; gap: 10px; padding: 12px; }
+.skel-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+
+/* click to expand (Expandable in ui.jsx): compact preview that fades out, "Show more" opens it (a sheet on phones) */
+.xbox-body { overflow: hidden; overflow-wrap: anywhere; }
+.xbox.clamped .xbox-body { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.xbox-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding: 0 2px; border: 0; background: none;
+  color: var(--primary-ink); font: 650 13px/1 var(--font); cursor: pointer; border-radius: var(--r-sm); }
+.xbox-btn:hover .xbox-more { text-decoration: underline; }
+.xbox-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.xbox-caret { transition: transform .2s var(--ease); }
+.xbox-btn[aria-expanded="true"] .xbox-caret { transform: rotate(180deg); }
+.xbox-sheet-ic { display: none; }
+.xbox-full { overflow-wrap: anywhere; white-space: pre-line; }
+@media (max-width: 640px) { .xbox-btn { min-height: 44px; } .xbox-sheet-ic { display: inline; } .xbox-caret { display: none; } }
+@media (prefers-reduced-motion: reduce) { .xbox-caret { transition: none; } }
 
 .empty { text-align: center; padding: 44px 20px; color: var(--muted); }
 .empty .ico { width: 64px; height: 64px; border-radius: 22px; background: var(--primary-soft); color: var(--primary-ink); display: grid; place-items: center; margin: 0 auto 14px; }
@@ -504,6 +531,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 /* ───────────────────────── loaders ───────────────────────── */
 .brand-loader { display: grid; justify-items: center; align-content: center; gap: 18px; min-height: 320px; padding: 40px 16px; }
+.brand-loader.is-pending { visibility: hidden; }
+.brand-loader.is-shown { animation: skel-in .25s var(--ease) both; }
 .brand-loader.full { position: fixed; inset: 0; z-index: 90; min-height: 0; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(6px); }
 .bl-ring { position: relative; display: grid; place-items: center; }
 .bl-spin { position: absolute; inset: 0; border-radius: 50%;

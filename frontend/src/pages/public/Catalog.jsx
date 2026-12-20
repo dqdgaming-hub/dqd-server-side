@@ -3,7 +3,7 @@ import { ArrowLeft, CalendarDays, ChevronDown, ChevronsDownUp, ChevronsUpDown, C
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ComboCard, EventCard, GameCard, HappyHourCard, HappyHourTimeline, SpaceActions, SpaceCard, TheatreDisclaimer, useBooker } from "../../components/Cards";
-import { Empty, FallbackImg, fallbackImage, ItemArt, LucideIcon, SectionHead, Segmented, Skeleton } from "../../components/ui";
+import { Empty, FallbackImg, fallbackImage, ItemArt, LucideIcon, SectionHead, Segmented, Skeleton, SkeletonCards } from "../../components/ui";
 import { api } from "../../lib/api";
 import { BOOKING_MAX_PLAYERS, HOURS } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
@@ -142,7 +142,7 @@ export function HappyHoursPage() {
   return (
     <section className="container" style={{ paddingTop: 30 }}>
       <SectionHead page eyebrow="Save more" title="Happy hours" sub="Book a slot inside these windows and the discount is applied automatically — no codes." />
-      {!data ? <Skeleton h={200} /> : !data.length ? <Empty icon="Clock" title="No happy hours right now" /> : (
+      {!data ? <SkeletonCards count={3} min={280} art={false} /> : !data.length ? <Empty icon="Clock" title="No happy hours right now" /> : (
         <>
           <div className="card" style={{ padding: 20, marginBottom: 18 }}><HappyHourTimeline items={data} open={site?.open_hour ?? HOURS.open} close={site?.close_hour ?? HOURS.close} /></div>
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))" }}>{data.map((h) => <HappyHourCard key={h.id} h={h} />)}</div>

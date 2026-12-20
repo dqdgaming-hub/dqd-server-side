@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ImagePlus, Info as InfoIcon, X } from "lucide-react";
+import { ChevronDown, ImagePlus, Info as InfoIcon, Maximize2, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { avatarSrc } from "../lib/avatars";
@@ -198,8 +198,87 @@ export function Empty({ icon = "Ghost", title, children, action }) {
   );
 }
 
-export function Skeleton({ h = 120, w = "100%", r }) {
-  return <div className="skeleton" style={{ height: h, width: w, borderRadius: r }} />;
+/** Shimmer placeholder. It fades in after ~180 ms (app.css), so fast loads never flash it. */
+export function Skeleton({ h = 120, w = "100%", r, className = "", style }) {
+  return <div className={`skeleton ${className}`} aria-hidden="true" style={{ height: h, width: w, borderRadius: r, ...style }} />;
+}
+
+/** Placeholder shaped like a table: a header bar and `rows` lines with `cols` cells. */
+export function SkeletonTable({ rows = 6, cols = 4 }) {
+  return (
+    <div className="table-wrap skel-table" role="status" aria-label="Loading">
+      <div className="skel-row head">{Array.from({ length: cols }, (_, i) => <Skeleton key={i} h={12} w={`${40 + ((i * 23) % 40)}%`} r={6} />)}</div>
+      {Array.from({ length: rows }, (_, r) => (
+        <div key={r} className="skel-row">
+          {Array.from({ length: cols }, (_, i) => <Skeleton key={i} h={i ? 14 : 34} w={i ? `${50 + ((r * 17 + i * 29) % 45)}%` : 34} r={i ? 6 : 10} style={i ? undefined : { flex: "none" }} />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder shaped like a grid of cards (picture, title, line of text). */
+export function SkeletonCards({ count = 6, min = 240, art = true }) {
+  return (
+    <div className="skel-cards" role="status" aria-label="Loading" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${min}px), 1fr))` }}>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="card skel-card">
+          {art && <Skeleton h="auto" r={14} style={{ aspectRatio: "16/10" }} />}
+          <Skeleton h={18} w="70%" r={6} />
+          <Skeleton h={12} w="45%" r={6} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder for a row of Stat tiles. */
+export function SkeletonStats({ count = 4 }) {
+  return (
+    <div className="skel-stats" role="status" aria-label="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="card stat"><Skeleton h={12} w="55%" r={6} /><Skeleton h={28} w="40%" r={8} style={{ marginTop: 12 }} /><Skeleton h={10} w="65%" r={6} style={{ marginTop: 8 }} /></div>
+      ))}
+    </div>
+  );
+}
+
+/* ───────── click to expand: long text, lists, JSON or log details ─────────
+ * Shows a compact preview (`height` px, fading out) with a "Show more" button when the content is taller.
+ * On phones (`sheet`, default on) the button opens the full content in a Modal (bottom sheet) instead. */
+export function Expandable({ children, height = 120, title = "Details", moreLabel = "Show more", lessLabel = "Show less", sheet = true, className = "" }) {
+  const body = useRef(null);
+  const [tall, setTall] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [modal, setModal] = useState(false);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return undefined;
+    const check = () => setTall(el.scrollHeight > height + 12);
+    check();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [height, children]);
+  const clamped = tall && !open;
+  const toggle = () => {
+    if (sheet && window.matchMedia?.("(max-width: 640px)").matches) { setModal(true); return; }
+    setOpen((o) => !o);
+  };
+  return (
+    <div className={`xbox ${clamped ? "clamped" : ""} ${className}`}>
+      <div id={id} ref={body} className="xbox-body" style={clamped ? { maxHeight: height } : undefined}>{children}</div>
+      {tall && (
+        <button type="button" className="xbox-btn" aria-expanded={open || modal} aria-controls={id} onClick={toggle}>
+          <span className="xbox-more">{open ? lessLabel : moreLabel}</span>
+          {sheet && <Maximize2 size={13} className="xbox-sheet-ic" aria-hidden="true" />}
+          <ChevronDown size={14} className="xbox-caret" aria-hidden="true" />
+        </button>
+      )}
+      {sheet && <Modal open={modal} onClose={() => setModal(false)} title={title}><div className="xbox-full">{children}</div></Modal>}
+    </div>
+  );
 }
 
 export function LucideIcon({ name, size = 18, ...rest }) {
@@ -232,7 +311,7 @@ export function fallbackImage(kind, item) {
 export function FallbackImg({ src, fallback, alt = "", ...rest }) {
   const [cur, setCur] = useState(src || fallback);
   useEffect(() => setCur(src || fallback), [src, fallback]);
-  return <img src={cur} alt={alt} onError={() => { if (cur !== fallback) setCur(fallback); }} {...rest} />;
+  return <img src={cur} alt={alt} loading="lazy" decoding="async" onError={() => { if (cur !== fallback) setCur(fallback); }} {...rest} />;
 }
 
 export function ItemArt({ item, icon, kind, ratio = "16/10", radius = 20, children, eager }) {

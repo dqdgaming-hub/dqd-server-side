@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Ban, CheckCircle2, Crown, Gauge, KeyRound, Lock, Pencil, Plus, Radio, Search, ShieldCheck, ShieldMinus, ShieldPlus, Snowflake, Trash2, Unlock, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Avatar, Button, Empty, Field, ImagePicker, ItemArt, LucideIcon, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Avatar, Button, Empty, Field, ImagePicker, ItemArt, LucideIcon, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
@@ -211,7 +211,7 @@ export function CrudPage({ cfg }) {
         <div className="input-wrap" style={{ flex: "1 1 240px", maxWidth: 420 }}><Search size={17} /><input className="input" placeholder={`Search ${cfg.title.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <button className="btn primary" onClick={() => open(null)}><Plus size={16} /> Add {cfg.noun.toLowerCase()}</button>
       </div>
-      {!rows ? <Skeleton h={240} /> : !rows.length ? <Empty icon={cfg.emptyIcon || "PackagePlus"} title={`No ${cfg.title.toLowerCase()} yet`} action={<button className="btn primary" onClick={() => open(null)}><Plus size={16} /> Add the first one</button>} /> : (
+      {!rows ? <SkeletonTable rows={5} cols={3} /> : !rows.length ? <Empty icon={cfg.emptyIcon || "PackagePlus"} title={`No ${cfg.title.toLowerCase()} yet`} action={<button className="btn primary" onClick={() => open(null)}><Plus size={16} /> Add the first one</button>} /> : (
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 290px), 1fr))", gap: 14 }}>
           {rows.map((r, i) => {
             const active = r.status ? r.status === "active" : r.is_active;
@@ -549,7 +549,7 @@ export function AdminCustomers() {
         <Segmented value={status} onChange={setStatus} options={[{ value: "", label: "All" }, { value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }]} layoutId="custst" />
         <button className="btn primary toolbar-end" onClick={() => open(null)}><Plus size={16} /> Add customer</button>
       </div>
-      {!rows ? <Skeleton h={260} /> : !rows.length ? <Empty icon="Users" title="No customers found" /> : (
+      {!rows ? <SkeletonTable rows={6} cols={5} /> : !rows.length ? <Empty icon="Users" title="No customers found" /> : (
         <PeopleTable rows={rows} onView={(u) => setView(u.id)} onEdit={open} onToggle={(u) => people.act(u, "toggle")} onUnlock={(u) => people.act(u, "unlock")} onDelete={people.remove}
           extra={{ head: <><th className="hide-sm">Bookings</th><th className="hide-sm">Points</th></>, cell: (u) => <><td className="hide-sm">{u.bookings_count}</td><td className="hide-sm mono">{u.loyalty_points}</td></> }} />
       )}
@@ -642,7 +642,7 @@ export function AdminStaff() {
         <p className="muted" style={{ maxWidth: 640, flex: 1 }}>Staff sign in on the same page and only see the sections you allow. New staff get a temporary password by email; admins confirm sign-in with a one-time code. Use Promote to make someone a super admin with full access, and Make staff to take it back.</p>
         <button className="btn primary toolbar-end" onClick={() => open(null)}><Plus size={16} /> Add staff</button>
       </div>
-      {!sorted ? <Skeleton h={200} /> : !sorted.length ? <Empty icon="UserPlus" title="No staff yet">Add your front-desk team and pick what each person can manage.</Empty> : (
+      {!sorted ? <SkeletonTable rows={4} cols={4} /> : !sorted.length ? <Empty icon="UserPlus" title="No staff yet">Add your front-desk team and pick what each person can manage.</Empty> : (
         <PeopleTable rows={sorted} onView={(u) => setView(u.id)} onEdit={open} onToggle={(u) => people.act(u, "toggle")} onUnlock={(u) => people.act(u, "unlock")} onDelete={people.remove}
           iconOnlyActions
           canManage={(u) => !isMe(u) && !isSuper(u)}

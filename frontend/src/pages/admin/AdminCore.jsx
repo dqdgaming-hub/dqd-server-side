@@ -9,7 +9,7 @@ import { useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import BookingFlow from "../../booking/BookingFlow";
 import { Stat } from "../../components/DashShell";
-import { Avatar, Button, Empty, Field, Info, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Avatar, Button, Empty, Field, Info, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
@@ -353,7 +353,7 @@ export function AdminBookings() {
         <input type="date" className="input" style={{ width: 170 }} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Play date" />
         {(date || kind || q) && <button className="btn ghost" onClick={() => { setDate(""); setKind(""); setQ(""); }}><RefreshCcw size={15} /> Reset</button>}
       </div>
-      {!data ? <Skeleton h={300} /> : !data.results.length ? <Empty icon="CalendarSearch" title="No bookings match">Try another filter, or create a booking for a walk-in.</Empty> : (
+      {!data ? <SkeletonTable rows={6} cols={4} /> : !data.results.length ? <Empty icon="CalendarSearch" title="No bookings match">Try another filter, or create a booking for a walk-in.</Empty> : (
         <div className="table-wrap">
           <table className="t">
             <thead><tr><th>Booking</th><th>Customer</th><th className="hide-sm">When</th><th className="hide-sm">Players</th><th>Total</th><th>Status</th></tr></thead>

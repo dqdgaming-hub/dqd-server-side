@@ -4,7 +4,8 @@ import react from "@vitejs/plugin-react";
 const VENDOR_CHUNKS = {
   react: ["react", "react-dom", "react-router", "scheduler"],
   motion: ["framer-motion", "motion-dom", "motion-utils"],
-  charts: ["recharts", "d3-", "victory-vendor"],
+  // No forced "charts" chunk: it pulled recharts into the landing page's first download. Left to automatic
+  // splitting, recharts now loads only with the admin pages that draw charts.
   scanner: ["html5-qrcode"],
 };
 

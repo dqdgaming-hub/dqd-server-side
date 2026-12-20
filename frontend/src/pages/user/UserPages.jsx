@@ -6,7 +6,7 @@ import BookingFlow from "../../booking/BookingFlow";
 import { MenuBoard } from "../../components/Showcase";
 import { playerLevel, Stat } from "../../components/DashShell";
 import { AVATARS, presetUrl } from "../../lib/avatars";
-import { Avatar, Button, Empty, Field, ItemArt, Modal, Segmented, Skeleton, StatusPill } from "../../components/ui";
+import { Avatar, Button, Empty, Field, ItemArt, Modal, Segmented, Skeleton, SkeletonCards, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
@@ -259,7 +259,7 @@ export function UserBookings() {
   return (
     <div className="stack" style={{ gap: 14 }}>
       <Segmented value={scope} onChange={setScope} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past & cancelled" }]} layoutId="mybk" />
-      {!list ? <Skeleton h={140} /> : list.length ? list.map((b) => <BookingCard key={b.id} b={b} onChange={reload} />) : <Empty icon="Ticket" title={scope === "upcoming" ? "No upcoming bookings" : "No past bookings"} action={<Link to="/dashboard/book" className="btn primary">Book now</Link>} />}
+      {!list ? <SkeletonCards count={3} min={320} art={false} /> : list.length ? list.map((b) => <BookingCard key={b.id} b={b} onChange={reload} />) : <Empty icon="Ticket" title={scope === "upcoming" ? "No upcoming bookings" : "No past bookings"} action={<Link to="/dashboard/book" className="btn primary">Book now</Link>} />}
     </div>
   );
 }

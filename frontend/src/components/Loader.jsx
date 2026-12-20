@@ -1,12 +1,22 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { activityBus } from "../lib/api";
+import { LOADER_DELAY, loaderHidden, loaderShown } from "../lib/lazy";
 import { LogoMark } from "./ui";
 
-/** Branded loader: logo inside a spinning gradient ring + bouncing dots. Use `full` for whole-page waits. */
-export function BrandLoader({ label = "Loading", full = false, size = 64 }) {
+/** Branded loader: logo inside a spinning gradient ring + bouncing dots. Use `full` for whole-page waits.
+ *  No flicker: it keeps its space but stays invisible for `delay` ms, and once shown, lazy routes keep it up
+ *  for a minimum time (lib/lazy.js). */
+export function BrandLoader({ label = "Loading", full = false, size = 64, delay = LOADER_DELAY }) {
+  const [shown, setShown] = useState(delay <= 0);
+  useEffect(() => {
+    let on = false;
+    const t = setTimeout(() => { on = true; setShown(true); loaderShown(); }, Math.max(0, delay));
+    if (delay <= 0) { on = true; loaderShown(); }
+    return () => { clearTimeout(t); if (on) loaderHidden(); };
+  }, [delay]);
   return (
-    <div className={`brand-loader ${full ? "full" : ""}`} role="status" aria-live="polite">
+    <div className={`brand-loader ${full ? "full" : ""} ${shown ? "is-shown" : "is-pending"}`} role={shown ? "status" : undefined} aria-live="polite" aria-busy="true">
       <div className="bl-ring" style={{ width: size + 22, height: size + 22 }}>
         <span className="bl-spin" />
         <span className="bl-logo" style={{ width: size, height: size, display: "grid", placeItems: "center" }}>
