@@ -20,7 +20,7 @@ export function BrandLoader({ label = "Loading", full = false, size = 64, delay 
       <div className="bl-ring" style={{ width: size + 22, height: size + 22 }}>
         <span className="bl-spin" />
         <span className="bl-logo" style={{ width: size, height: size, display: "grid", placeItems: "center" }}>
-          <LogoMark size={Math.round(size * 0.62)} />
+          <LogoMark size={Math.round(size * 0.62)} festive={false} />
         </span>
       </div>
       <div className="bl-label">

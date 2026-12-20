@@ -700,6 +700,18 @@ a.card:hover, button.card:hover { transform: translateY(-2px); border-color: var
 .brand-mark .logo-on-light { opacity: 0; }
 :root[data-theme="light"] .brand-mark .logo-on-dark { opacity: 0; }
 :root[data-theme="light"] .brand-mark .logo-on-light { opacity: 1; }
+
+/* Season art on the logo (SeasonLogo.jsx): a hat on the top-left of the mark, or the festival's emblem on its corner. */
+.brand-mark .logo-hat, .brand-mark .logo-badge { position: absolute; pointer-events: none; z-index: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); }
+.brand-mark .logo-hat svg { display: block; width: 100%; height: auto; overflow: visible; }
+.logo-hat { left: calc(var(--logo-size) * -0.2); top: calc(var(--logo-size) * -0.42); width: calc(var(--logo-size) * 0.7); transform: rotate(-20deg); transform-origin: 70% 90%; animation: logoHatTip 4.5s var(--ease) infinite; }
+.logo-hat-new_year, .logo-hat-annual_function { width: calc(var(--logo-size) * 0.5); left: calc(var(--logo-size) * -0.08); top: calc(var(--logo-size) * -0.5); }
+.logo-hat-halloween { width: calc(var(--logo-size) * 0.78); left: calc(var(--logo-size) * -0.24); top: calc(var(--logo-size) * -0.4); }
+.logo-badge { right: calc(var(--logo-size) * -0.2); top: calc(var(--logo-size) * -0.22); width: calc(var(--logo-size) * 0.46); height: calc(var(--logo-size) * 0.46);
+  display: grid; place-items: center; animation: saBob 2.4s ease-in-out infinite; }
+.logo-badge svg { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+@keyframes logoHatTip { 0%, 80%, 100% { transform: rotate(-20deg); } 86% { transform: rotate(-30deg) translateY(-2px); } 92% { transform: rotate(-16deg); } }
+@media (prefers-reduced-motion: reduce) { .logo-hat, .logo-badge { animation: none; } }
 .brand-word { line-height: 1; }
 .brand-word b { display: block; font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; color: var(--text); }
 .brand-word small { display: block; font-weight: 700; letter-spacing: 0.3em; color: var(--muted); margin-top: 3px; }

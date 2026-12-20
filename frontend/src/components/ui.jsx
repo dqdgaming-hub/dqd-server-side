@@ -6,13 +6,17 @@ import { avatarSrc } from "../lib/avatars";
 import { fileSrcSet } from "../lib/files";
 import { clean, initials, STATUS_TONE } from "../lib/format";
 import { iconFor } from "./icons";
+import SeasonLogo from "./SeasonLogo";
 
-/* ───────── Logo: the original DQD artwork, recoloured per theme (ice tones on dark, deep teal on light) ───────── */
-export function LogoMark({ size = 38, className = "" }) {
+/* ───────── Logo: the original DQD artwork, recoloured per theme (ice tones on dark, deep teal on light) ─────────
+ * While a festival is live the mark wears its season art (Santa hat, party hat, diya…): see SeasonLogo.jsx.
+ * `festive={false}` keeps it plain (e.g. the loading spinner). */
+export function LogoMark({ size = 38, className = "", festive = true }) {
   return (
-    <span className={`brand-mark ${className}`} style={{ width: size * 1.08, height: size }}>
+    <span className={`brand-mark ${className}`} style={{ width: size * 1.08, height: size, "--logo-size": `${size}px` }}>
       <img className="logo-on-dark" src="/logo-dark.png" alt="" width={size * 1.08} height={size} />
       <img className="logo-on-light" src="/logo-light.png" alt="" width={size * 1.08} height={size} />
+      {festive && <SeasonLogo size={size} />}
     </span>
   );
 }

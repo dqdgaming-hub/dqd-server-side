@@ -11,7 +11,7 @@ import { AutumnLeaf, Bat, BookStack, Butterfly, CandyCorn, Cauldron, Chakra, Eas
  * parade       "sleigh" | "bunny" | "bursts" | "rockets" | "boat" | "kites" | "haunt" — a moment that crosses the screen now and then
  * Decor        fixed decorations at the edges (visitors only)
  */
-const ART = {
+export const ART = {
   christmas: { fall: ["snowflake"], parade: "sleigh", tint: "#b9e4f5" },
   new_year: { fall: ["star", "confetti"], parade: "rockets", tint: "#f6dc9b" },
   republic_day: { fall: ["tri"], parade: "kites", tint: "#FF9933" },
@@ -336,7 +336,7 @@ function GreetingCard({ season, onHide }) {
   );
 }
 
-function useHidden(key) {
+export function useHidden(key) {
   const storeKey = key ? `dqd-season-hide-${key}` : null;
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
@@ -354,6 +354,33 @@ function useHidden(key) {
   return [hidden, () => set(true), () => set(false)];
 }
 
+/* Falling petals (sakura-rain, a tiny canvas effect) on top of the season art for the festivals where petals fit.
+ * Added alongside the existing drifters and parades, never instead of them. `null` = the package's own sakura pink.
+ * Loaded only while one of these festivals is live, so it costs nothing the rest of the year. */
+const PETALS = {
+  valentines_day: null,
+  new_year: ["#ffb7c9", "#ffd6e0", "#f783ac", "#f6dc9b", "#fff3c4"],
+  easter: ["#ffb3d9", "#b3e5ff", "#c8ffb3", "#fff0a6", "#d9c2ff"],
+  vishu: ["#ffd400", "#ffe45c", "#f6df7d", "#fff0a6"],
+  onam: ["#ff8a3d", "#ffd23f", "#ff5e7e", "#ffffff", "#c04bd6"],
+};
+const PETAL_COUNT = { guest: 34, user: 16, admin: 8 };
+
+function Petals({ colors, count }) {
+  useEffect(() => {
+    let rain = null;
+    let gone = false;
+    const n = window.matchMedia?.("(max-width: 720px)").matches ? Math.ceil(count / 2) : count;
+    import("sakura-rain").then(({ SakuraRain }) => {
+      if (gone) return;
+      // z-index 60 = the season layer; the package itself stays off for "reduce motion".
+      rain = new SakuraRain({ count: n, colors: colors || undefined, zIndex: 60, wind: 0.15, size: [10, 22], opacity: [0.5, 0.9] });
+    }).catch(() => { /* effect only: never break the page */ });
+    return () => { gone = true; rain?.destroy(); };
+  }, [colors, count]);
+  return null;
+}
+
 /** Global festive layer, mounted once in App. Intensity depends on who's looking (visitor / player / staff). */
 export default function SeasonLayer() {
   const { season } = useSite() || {};
@@ -368,9 +395,11 @@ export default function SeasonLayer() {
     return () => { delete document.documentElement.dataset.season; };
   }, [key]);
   if (!art || hidden || loc.pathname.startsWith("/login") || loc.pathname.startsWith("/signup")) return null;
-  const level = LEVEL[audienceFor(loc.pathname)];
+  const audience = audienceFor(loc.pathname);
+  const level = LEVEL[audience];
   return (
     <div className="season-layer" aria-hidden="true">
+      {key in PETALS && <Petals colors={PETALS[key]} count={PETAL_COUNT[audience]} />}
       {art.fall && <Drifters names={art.fall} count={art.rise ? Math.ceil(level.count / 2) : level.count} />}
       {art.rise && <Drifters names={art.rise} count={Math.ceil(level.count / (art.fall ? 2 : 1.4))} up />}
       {level.parade > 0 && <Parade kind={art.parade} every={level.parade} />}

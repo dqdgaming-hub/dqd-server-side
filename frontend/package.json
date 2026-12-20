@@ -25,6 +25,7 @@
     "react-konva": "^19.3.2",
     "react-router-dom": "^7.17.0",
     "recharts": "^3.9.0",
+    "sakura-rain": "0.1.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

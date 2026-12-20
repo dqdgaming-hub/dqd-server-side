@@ -4,7 +4,7 @@
 
 | Layer | Tech |
 |---|---|
-| Website | React 19, Vite 8, React Router 7, Framer Motion, lucide-react, axios, Recharts (admin), three.js / R3F (live café), html5-qrcode (scanner), Konva + react-konva and qrcode (poster editor), @react-oauth/google |
+| Website | React 19, Vite 8, React Router 7, Framer Motion, lucide-react, axios, Recharts (admin), three.js / R3F (live café), html5-qrcode (scanner), Konva + react-konva and qrcode (poster editor), @react-oauth/google, sakura-rain (festival petals) |
 | API | Django 6, Django REST Framework, SimpleJWT (custom `TrackingJWTAuthentication`), Channels (WebSocket `/api/ws/live`) |
 | Jobs | Celery worker + beat (emails, birthdays, seasons, festival date check on 1 Jan / 1 Jun, live sync, auto-complete, weekly cleanup, monthly backup) |
 | Data | PostgreSQL (the only database supported), Redis (cache, throttles, Celery, channels) |
@@ -68,6 +68,8 @@ frontend/
 - Admin pages import shared parts from `components/` and `pages/admin/AdminCore.jsx` (`Panel`). They don't import from each other's internals.
 - Heavy libraries stay lazy: three.js only on `/live`, Recharts and the scanner only in admin chunks (`vite.config.js` manualChunks).
   Konva, react-konva and qrcode load only with the poster editor (`manualChunks` leaves them out of the shared React chunk).
+  sakura-rain (8 KB, no dependencies, canvas only) is imported only while Valentine's Day, New Year, Easter, Vishu or
+  Onam is live (`components/Season.jsx` → `PETALS`); the logo's festival art is `components/SeasonLogo.jsx`.
 - New npm or pip dependencies need a stated reason (see AGENTS.md).
 
 ## 5. Failure scenarios
