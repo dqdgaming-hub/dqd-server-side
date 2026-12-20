@@ -90,5 +90,8 @@ class Command(BaseCommand):
         for model, field in [(m.User, "avatar_id"), (m.Game, "image_id"), (m.Event, "image_id"), (m.ComboPack, "image_id"),
                              (m.MenuItem, "image_id"), (m.Screen, "image_id"), (m.BackupRecord, "file_id"), (m.Broadcast, "attachment_id")]:
             used |= set(model.objects.exclude(**{field: None}).values_list(field, flat=True))
+        for field in ("thumbnail_id", "image_id", "preview_id"):  # posters & invites (kept, like the catalogue)
+            used |= set(m.Poster.objects.exclude(**{field: None}).values_list(field, flat=True))
+        used |= set(m.Poster.assets.through.objects.values_list("storedfile_id", flat=True))
         n, _ = m.StoredFile.objects.exclude(id__in=used).delete()
         return n

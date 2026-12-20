@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from hub.views import admin, auth, health, mailbox, member, public
+from hub.views import admin, auth, health, mailbox, member, posters, public
 
 router = DefaultRouter(trailing_slash=False)
 router.register("games", admin.GameViewSet, basename="admin-games")
@@ -46,6 +46,9 @@ urlpatterns = [
     path("reviews/qr", public.reviews_qr),
     path("reviews/qr.pdf", public.reviews_qr_pdf_download),
     path("live", public.live),
+    path("posters/<slug:slug>", posters.public_poster),
+    path("posters/<slug:slug>.png", posters.public_poster_png),
+    path("posters/<slug:slug>.pdf", posters.public_poster_pdf),
     # auth
     path("auth/login", auth.login),
     path("auth/login/verify", auth.login_verify),
@@ -114,6 +117,13 @@ urlpatterns = [
     path("admin/firewall/<uuid:pk>", admin.firewall_rule),
     path("admin/people/<uuid:pk>/profile", admin.person_detail),
     path("admin/live/<str:code>/<str:action>", admin.live_action),
+    # admin → posters & invites
+    path("admin/posters", posters.posters),
+    path("admin/posters/<uuid:pk>", posters.poster_detail),
+    path("admin/posters/<uuid:pk>/duplicate", posters.poster_duplicate),
+    path("admin/posters/<uuid:pk>/assets", posters.poster_asset),
+    path("admin/posters/<uuid:pk>/publish", posters.poster_publish),
+    path("admin/posters/<uuid:pk>/unpublish", posters.poster_unpublish),
     # admin → mail (Resend Inboxes)
     path("admin/mail/inboxes", mailbox.inboxes),
     path("admin/mail/inboxes/<str:inbox_id>", mailbox.inbox_detail),

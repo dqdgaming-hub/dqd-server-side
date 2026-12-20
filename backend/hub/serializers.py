@@ -438,3 +438,102 @@ class FeedbackSerializer(PublicId, serializers.ModelSerializer):
         fields = ["id", "user", "user_name", "name", "contact", "rating", "message", "sent_to_google", "status",
                   "published", "admin_note", "created_at"]
         read_only_fields = ["id", "user", "user_name", "sent_to_google", "created_at"]
+
+
+# ─────────────────────────── posters & invitations ───────────────────────────
+CTA_DEFAULT_LABEL = {"book": "Book now", "whatsapp": "RSVP on WhatsApp", "link": "Learn more"}
+
+
+def poster_cta(p):
+    """The public page's button: label + where it goes (None when the poster has no button)."""
+    from hub.services.phone import whatsapp_link
+    from hub.services.posters import public_url
+
+    if p.cta_kind == "none":
+        return None
+    label = p.cta_label or CTA_DEFAULT_LABEL.get(p.cta_kind, "Open")
+    if p.cta_kind == "book":
+        href = p.cta_url or "/games"
+    elif p.cta_kind == "whatsapp":
+        href = whatsapp_link(f"Hi DQD Gaming Hub! I'd like to RSVP for \"{p.title or p.name}\".\n{public_url(p)}")
+    else:
+        href = p.cta_url
+    return {"kind": p.cta_kind, "label": label, "href": href} if href else None
+
+
+class PosterSerializer(PublicId, serializers.ModelSerializer):
+    """Admin view of a poster (the scene is only included on the detail endpoint)."""
+
+    thumbnail_url = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
+    public_url = serializers.SerializerMethodField()
+    share_url = serializers.SerializerMethodField()
+    has_unpublished_changes = serializers.SerializerMethodField()
+    created_by_name = serializers.CharField(source="created_by.full_name", default=None, read_only=True)
+    updated_by_name = serializers.CharField(source="updated_by.full_name", default=None, read_only=True)
+
+    class Meta:
+        model = m.Poster
+        fields = ["id", "slug", "name", "width", "height", "status", "title", "description", "cta_kind", "cta_label", "cta_url",
+                  "thumbnail_url", "image_url", "public_url", "share_url", "published_at", "views", "has_unpublished_changes",
+                  "created_by_name", "updated_by_name", "created_at", "updated_at"]
+
+    def get_thumbnail_url(self, p):
+        return file_url(p.thumbnail) if p.thumbnail_id else (file_url(p.preview) if p.preview_id else None)
+
+    def get_image_url(self, p):
+        return file_url(p.image) if p.image_id else None
+
+    def get_public_url(self, p):
+        return f"{settings.FRONTEND_URL}/p/{p.slug}"
+
+    def get_share_url(self, p):
+        return f"{settings.FRONTEND_URL}/share/p/{p.slug}"
+
+    def get_has_unpublished_changes(self, p):
+        if p.status != "published" or not p.published_at:
+            return False
+        return (p.updated_at - p.published_at).total_seconds() > 2
+
+
+class PosterDetailSerializer(PosterSerializer):
+    class Meta(PosterSerializer.Meta):
+        fields = PosterSerializer.Meta.fields + ["scene"]
+
+
+class PublicPosterSerializer(serializers.ModelSerializer):
+    """What /p/<slug> shows. No scene, no staff names."""
+
+    image_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
+    png_url = serializers.SerializerMethodField()
+    pdf_url = serializers.SerializerMethodField()
+    public_url = serializers.SerializerMethodField()
+    share_url = serializers.SerializerMethodField()
+    cta = serializers.SerializerMethodField()
+
+    class Meta:
+        model = m.Poster
+        fields = ["slug", "title", "description", "width", "height", "image_url", "preview_url", "png_url", "pdf_url",
+                  "public_url", "share_url", "cta", "published_at"]
+
+    def get_image_url(self, p):
+        return file_url(p.image)
+
+    def get_preview_url(self, p):
+        return file_url(p.preview) if p.preview_id else file_url(p.image)
+
+    def get_png_url(self, p):
+        return f"{settings.API_PUBLIC_URL}/api/posters/{p.slug}.png"
+
+    def get_pdf_url(self, p):
+        return f"{settings.API_PUBLIC_URL}/api/posters/{p.slug}.pdf"
+
+    def get_public_url(self, p):
+        return f"{settings.FRONTEND_URL}/p/{p.slug}"
+
+    def get_share_url(self, p):
+        return f"{settings.FRONTEND_URL}/share/p/{p.slug}"
+
+    def get_cta(self, p):
+        return poster_cta(p)
