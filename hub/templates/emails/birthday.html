@@ -1,0 +1,16 @@
+{% extends "emails/base.html" %}{% block content %}
+{% if has_photo %}
+<div style="text-align:center;margin:0 0 18px;">
+  <img src="cid:bdayphoto" alt="{{ name }}" width="132" height="132" style="width:132px;height:132px;border-radius:50%;object-fit:cover;border:4px solid #29AAE4;display:inline-block;">
+</div>
+{% endif %}
+<div style="text-align:center;font-size:46px;line-height:1;margin:0 0 10px;">&#127874;</div>
+<h1 style="margin:0 0 18px;font-size:26px;color:#fff;text-align:center;line-height:1.25;">{{ headline }}</h1>
+{% for p in paragraphs %}
+<p style="margin:0 0 14px;color:#c4cad5;font-size:15.5px;line-height:1.7;">{{ p }}</p>
+{% endfor %}
+<div style="margin:22px 0 4px;padding:16px 18px;border-radius:16px;background:#1b1e26;border:1px solid #262a35;color:#34d399;font-size:15px;font-weight:600;text-align:center;">
+  {{ closer }}
+</div>
+<p style="margin:20px 0 0;color:#c4cad5;font-size:14px;">With love,<br><strong style="color:#fff;">Everyone at {{ venue }}</strong></p>
+{% endblock %}

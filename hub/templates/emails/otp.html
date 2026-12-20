@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">{{ heading }}</h1>
+<p style="margin:0 0 22px;color:#c4cad5;font-size:15px;line-height:1.6;">Hi {{ name|default:"there" }}, use this code to {{ purpose_text }}. It expires in {{ ttl }} minutes.</p>
+<div style="text-align:center;margin:10px 0 24px;">
+  <span style="display:inline-block;padding:16px 28px;border-radius:16px;background:#1b1e26;border:1px solid #333846;font-size:34px;letter-spacing:12px;font-weight:800;color:#34d399;font-family:Consolas,monospace;">{{ code }}</span>
+</div>
+<p style="margin:0;color:#8b93a3;font-size:13px;">Didn&rsquo;t ask for this? You can safely ignore this email.</p>
+{% endblock %}

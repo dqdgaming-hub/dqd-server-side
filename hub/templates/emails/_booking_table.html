@@ -1,0 +1,17 @@
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1b1e26;border-radius:16px;border:1px solid #262a35;margin:18px 0;">
+  <tr><td style="padding:18px 20px;">
+    <div style="font-size:11px;letter-spacing:2px;color:#34d399;font-weight:700;">{{ kind_label|upper }}</div>
+    <div style="font-size:20px;font-weight:700;color:#fff;margin:4px 0 14px;">{{ b.item_title }}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;">
+      <tr><td style="color:#8b93a3;padding:5px 0;width:38%;">Booking ID</td><td style="color:#38bdf8;font-weight:700;">{{ b.code }}</td></tr>
+      <tr><td style="color:#8b93a3;padding:5px 0;">Date</td><td style="color:#fff;">{{ date }}</td></tr>
+      <tr><td style="color:#8b93a3;padding:5px 0;">Time</td><td style="color:#fff;">{{ time }}</td></tr>
+      <tr><td style="color:#8b93a3;padding:5px 0;">Players</td><td style="color:#fff;">{{ b.players }}</td></tr>
+      {% if b.screen %}<tr><td style="color:#8b93a3;padding:5px 0;">Screen</td><td style="color:#fff;">{{ b.screen.name }}</td></tr>{% endif %}
+      <tr><td style="color:#8b93a3;padding:5px 0;">Customer</td><td style="color:#fff;">{{ b.customer_name }}{% if b.customer_phone %} · {{ b.customer_phone }}{% endif %}</td></tr>
+      {% if players_list %}<tr><td style="color:#8b93a3;padding:5px 0;vertical-align:top;">Player names</td><td style="color:#fff;">{% for p in players_list %}{{ p.name }}{% if p.phone %} ({{ p.phone }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
+      {% if b.discount %}<tr><td style="color:#8b93a3;padding:5px 0;">Discount</td><td style="color:#a3e635;">&minus; &#8377;{{ b.discount }}</td></tr>{% endif %}
+      <tr><td style="color:#8b93a3;padding:8px 0 0;">Total</td><td style="color:#fff;font-size:18px;font-weight:700;padding-top:8px;">&#8377;{{ b.total }} <span style="font-size:12px;color:#8b93a3;font-weight:400;">· pay at venue</span></td></tr>
+    </table>
+  </td></tr>
+</table>

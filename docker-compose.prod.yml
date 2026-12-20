@@ -1,0 +1,66 @@
+# DQD Gaming v2 — PRODUCTION stack (API only; the website is deployed on Netlify, not in Docker).
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Caddy terminates HTTPS (automatic Let's Encrypt) for https://$API_DOMAIN and proxies everything to gunicorn
+# (REST API, live café WebSocket, /share previews, /sitemap.xml). Only 80/443 are exposed; Postgres and Redis stay private.
+name: dqd
+
+x-api: &api
+  build: { context: ., target: prod }
+  env_file: .env.production
+  restart: unless-stopped
+  volumes:
+    - backups:/app/backups
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env.production
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, retries: 10 }
+
+  backend:
+    <<: *api
+    environment: { RUN_MIGRATIONS: "1" }
+
+  worker:
+    <<: *api
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
+
+  beat:
+    <<: *api
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?set API_DOMAIN in .env.production}"
+      ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env.production}"
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./deploy/Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      backend: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:
+  caddydata:
+  caddyconfig:

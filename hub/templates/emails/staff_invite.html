@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}{% block content %}
+<h1 style="margin:0 0 8px;font-size:24px;color:#fff;">You&rsquo;ve been added as staff</h1>
+<p style="margin:0 0 16px;color:#c4cad5;font-size:15px;line-height:1.6;">Hi {{ name }}, {{ by }} created an admin account for you at {{ venue }}. Sign in with this email - you will land straight in the admin console. Ask your super admin for your temporary password, then change it from your profile.</p>
+<p style="margin:0;"><a href="{{ site }}/login" style="display:inline-block;background:#34d399;color:#04121c;padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none;">Sign in</a></p>
+{% endblock %}

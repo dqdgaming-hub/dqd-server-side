@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ subject }}</title></head>
+<body style="margin:0;padding:0;background:#0b0c10;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#e8f1ff;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0c10;padding:28px 12px;">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">
+  <tr><td style="padding:0 0 16px 0;" align="left">
+    <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+      <td><img src="cid:dqdlogo" width="54" height="50" alt="DQD Gaming" style="display:block;border:0;"></td>
+      <td style="padding-left:12px;font-size:18px;font-weight:700;letter-spacing:.3px;color:#ffffff;">{{ venue }}</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="background:#15171d;border-radius:24px;overflow:hidden;border:1px solid #262a35;">
+    <div style="height:5px;background:#38bdf8;"></div>
+    <div style="padding:32px 30px 28px 30px;">
+      {% block content %}{% endblock %}
+    </div>
+  </td></tr>
+  <tr><td style="padding:22px 8px;color:#8b93a3;font-size:12px;line-height:1.6;" align="center">
+    {{ venue }}{% if venue_address %} · {{ venue_address }}{% endif %}<br>
+    Call / WhatsApp <a href="{{ whatsapp }}" style="color:#34d399;text-decoration:none;">{{ venue_phone }}</a> ·
+    <a href="{{ site }}" style="color:#38bdf8;text-decoration:none;">Visit website</a><br>
+    &copy; {{ year }} {{ venue }}. Game on.
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>
