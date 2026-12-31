@@ -16,7 +16,7 @@ from django.utils import timezone
 # Exact public pages, and pages under these prefixes (detail pages). Anything else counts as "(other)" so random
 # or mistyped URLs can't fill the table with junk rows.
 PUBLIC_PAGES = {
-    "/", "/games", "/events", "/combos", "/spaces", "/happy-hours", "/menu", "/reviews", "/feedback", "/arcade",
+    "/", "/book", "/games", "/events", "/combos", "/spaces", "/happy-hours", "/menu", "/reviews", "/feedback", "/arcade",
     "/about", "/contact", "/faq", "/rules", "/terms", "/privacy", "/cancellation-policy", "/welcome",
     "/booking/requested", "/live", "/login", "/signup", "/forgot-password",
 }
@@ -46,26 +46,19 @@ def normalize_path(raw):
     return OTHER
 
 
-def bump(scope, key, day=None):
-    """Add one view to today's counter for (scope, key)."""
+def bump(scope, key, n=1):
+    """Add one view (or n) to today's counter for (scope, key)."""
     from hub.models import ViewStat
 
-    day = day or timezone.localdate()
-    updated = ViewStat.objects.filter(date=day, scope=scope, key=key).update(views=F("views") + 1)
+    day = timezone.localdate()
+    updated = ViewStat.objects.filter(date=day, scope=scope, key=key).update(views=F("views") + n)
     if updated:
         return
     try:
         with transaction.atomic():
-            ViewStat.objects.create(date=day, scope=scope, key=key, views=1)
+            ViewStat.objects.create(date=day, scope=scope, key=key, views=n)
     except IntegrityError:  # another request created it first
-        ViewStat.objects.filter(date=day, scope=scope, key=key).update(views=F("views") + 1)
-
-
-def count_page(path):
-    key = normalize_path(path)
-    if key:
-        bump("page", key)
-    return key
+        ViewStat.objects.filter(date=day, scope=scope, key=key).update(views=F("views") + n)
 
 
 def count_item(kind, item_uid, visitor_id):

@@ -21,6 +21,8 @@ ecs=$((mem_mb * 70 / 100))
 mwm=$((mem_mb * 6 / 100)); [ "$mwm" -gt 1024 ] && mwm=1024; [ "$mwm" -lt 32 ] && mwm=32
 wm=$((mem_mb / 4 / (max_conn * 2))); [ "$wm" -lt 4 ] && wm=4; [ "$wm" -gt 64 ] && wm=64
 workers=$cpus; [ "$workers" -lt 2 ] && workers=2
+vacuums=3; slots=$((workers + 2)); gather=$((workers / 2))
+if [ "$mem_mb" -lt 1024 ]; then workers=0; gather=0; vacuums=1; slots=2; fi   # small box: one query = one process
 
 set -- postgres \
   -c max_connections="$max_conn" \
@@ -28,9 +30,13 @@ set -- postgres \
   -c effective_cache_size="${PG_EFFECTIVE_CACHE_SIZE:-${ecs}MB}" \
   -c maintenance_work_mem="${PG_MAINTENANCE_WORK_MEM:-${mwm}MB}" \
   -c work_mem="${PG_WORK_MEM:-${wm}MB}" \
-  -c max_worker_processes="$((workers + 2))" \
+  -c max_worker_processes="$slots" \
   -c max_parallel_workers="$workers" \
-  -c max_parallel_workers_per_gather="$(( workers / 2 > 0 ? workers / 2 : 1 ))" \
+  -c max_parallel_workers_per_gather="$gather" \
+  -c max_parallel_maintenance_workers="$gather" \
+  -c autovacuum_max_workers="$vacuums" \
+  -c max_logical_replication_workers=0 \
+  -c jit=off \
   -c random_page_cost=1.1 \
   -c effective_io_concurrency=200 \
   -c wal_compression=on \

@@ -7,7 +7,7 @@ an admin console, festival seasons with greeting emails, notifications and encry
 | Part | Folder | Stack |
 |---|---|---|
 | API | `backend/` (this repo) | Django 6, DRF, SimpleJWT, Channels (WebSockets), Celery + Redis, PostgreSQL |
-| Website | `frontend/` | React 19, Vite, Framer Motion, Three.js (React Three Fiber), Recharts |
+| Website | `frontend/` | React 19, Vite, Framer Motion, Three.js, Recharts |
 
 **Going live:** [DEPLOYMENT.md](DEPLOYMENT.md) — one-command Oracle Cloud setup, Netlify option, SSL, Resend email,
 updates, backups and every server command.
@@ -19,13 +19,18 @@ updates, backups and every server command.
 ### Visitors (no account)
 - **Home** — hero, featured slides, live counters (*website visitors · bookings made · happy customers*, real numbers
   with a `+`), games, events, happy hours, combos, food menu, the private theatre and reviews. Phones get their own layout.
-- **Games** — grouped by category in collapsible rows; open a row to see its games. Every card has **Book**,
-  **WhatsApp** and **Share**. A game opens its details page.
-- **Book without sign in** — date, time and people → the request is saved (device info, optional Google email) and
-  WhatsApp opens with the details. Staff turn it into a real booking with *Confirm*.
-- **Live café** (`/live`) — interactive 3D model (or an illustrated 2D plan) of the floor showing what is free, busy,
-  reserved or under maintenance, updated in real time over WebSockets. Busy places show people, the PS5 TVs show the
-  booked game's cover, and you see player counts and timings. No customer names are ever shown.
+- **Games** — grouped by category in collapsible rows; open a row to see its games. Every card has **Book** and
+  **Share**. A game opens its details page.
+- **Book** (`/book`) — one page made for phones, in three steps: what to play, when (day, start time, how long), who is
+  coming. Every Book button on the site leads here. No account needed: a guest's request is saved (device info, optional
+  Google email) and WhatsApp opens with the details; staff turn it into a real booking with *Confirm*. Signed-in players
+  get a real booking. The theatre is always confirmed over WhatsApp.
+- **Live café** (`/live`) — the café and its street in 3D. From above it shows what is free, busy, reserved or under
+  maintenance, updated in real time over WebSockets, with player counts and timings. **4D walk** lets visitors go inside
+  on foot: arrow buttons on phones, arrow keys on a computer. They can sit down, pick up a controller or a cue, play four
+  small made-up games, take a drink from the fridge and wash their hands. The time of day follows the clock in Kochi. Busy
+  places show people and the booked game's cover on the TV; no customer names are ever shown. There is an illustrated 2D
+  plan for browsers without WebGL. The floor plan lives in `frontend/src/live/layout.js`.
 - **Menu**, **Reviews** (Google reviews + write your own), **Feedback**, **Arcade** (six free canvas games:
   Vallam Kali, Munnar Glide, Coconut Climb, Rooftop Rush, Net Haul, Firework Frenzy, Kochi Night Drift, Six Machine cricket), info pages.
 - **Install as an app** — Chrome/Edge/Android "Install app" and iPhone "Add to Home Screen" open with a logo
@@ -44,7 +49,10 @@ updates, backups and every server command.
 - Roles: **Super Admin** and **Admin/staff** with per-feature permissions. Staff sign-ins need an emailed one-time code.
 - Collapsible sidebar (the section you're in opens itself), quick search (Ctrl K), themed dropdowns everywhere.
 - **Dashboard**: charts, online-now (who is signed in: name, time, IP, device), recent activity.
-- **Bookings**, QR **scanner**, WhatsApp requests, walk-in bookings.
+- **Bookings**, QR **scanner**, WhatsApp requests, walk-in bookings. Staff can book any minute, and outside opening hours
+  if they tick the box for it.
+- **Booking times** (in Settings): the gap between start times customers can pick (15, 30 or 60 minutes, or only your own
+  times), your own extra times (every day, some weekdays or one date), and whether customers may type any time themselves.
 - **Live café console**: start/end sessions, reserve, maintenance; booking-driven places update themselves.
 - **Screens & spaces**: PS5 Station 1–3, Mini Theatre and Pool Table are linked to the live floor. Rename them, change
   seats, add more; the *In service / Maintenance* switch freezes a place on the live view with a maintenance badge.
@@ -62,12 +70,16 @@ updates, backups and every server command.
 ### Festivals (season mode)
 - Dates are found automatically for every year: fixed dates, Easter by the Computus, and Diwali / Onam / Ramadan /
   Eid / Bakrid from the sun and moon (published table where available, overridable in Settings).
-- Effects start before the festival (New Year: animations on 31 Dec, the greeting appears at 12:00 AM on 1 Jan).
+- Every festival follows one rule: effects and the greeting start **5 days before** it and stop when its day is over
+  (the "Happy New Year" line itself waits for 12:00 AM on 1 Jan). Christmas also gets still decorations from 1 Dec,
+  and Ramadan keeps them for the rest of the month.
+- Look at any festival early: add `?season=onam` (any key) to a page address, or use Preview in Settings. Only your own
+  tab changes; `?season=off` goes back.
 - On the festival day (00:05): every staff member gets a **different** personal wish + quote (some in Malayalam,
   never about games); then players who **completed a booking in the last 2 months** get one festive message with
   Malayalam slang that invites them to book (also in their notifications bell). Nobody is mailed twice.
 
-### Automatic jobs (Celery beat)
+### Automatic jobs (Celery)
 
 | Job | When |
 |---|---|
@@ -87,6 +99,9 @@ Run any of them by hand with `python manage.py trigger …` (section 4).
 - Every image and file is stored **encrypted in the database** (images re-encoded to WebP, HEIC accepted) and
   decrypted on the fly with Redis caching and long browser caching. Backups are encrypted; restore uploads are never kept.
 - Public UUIDs in every URL and API (numeric ids never leave the server). Full audit trail: created/updated by and when.
+- Made for a server with 1 GB of RAM: what everybody opens is answered from memory, page views are saved together, every
+  container is sized to the machine, and updates switch over without a gap. A second server can share the work
+  ([DEPLOYMENT.md](DEPLOYMENT.md) → *A small server*, *Two servers*).
 - Redis caches the public pages; Celery handles email and background work; gunicorn + uvicorn workers (ASGI).
 - **Email limits** (Resend plan): 100 a day, 3,000 a month — every email is counted; sign-in codes, passwords and tickets keep
   20 a day for themselves; offers and festival mails pause at the limit and continue automatically the next day. The admin
@@ -127,7 +142,7 @@ Sample data: `python manage.py seed_demo` (catalogue) · `python manage.py seed_
 
 ```bash
 docker compose exec backend python manage.py test hub    # API test suite
-cd ../frontend && npm test                               # live-café logic tests
+cd ../frontend && npm test                               # website tests (booking times, live café, seasons, SEO)
 npm run build                                            # production build check
 ```
 
@@ -167,23 +182,26 @@ python manage.py import_legacy_users <v1-database-file>        # one-time: read 
 
 ```
 backend/
-  config/settings/{base,development,production}.py   settings (+ Celery beat schedule, Channels)
+  config/settings/{base,development,production}.py   settings (+ scheduled jobs, Channels)
   hub/models.py              data model
   hub/views/                 public, auth, member, admin, health APIs
-  hub/services/              booking & pricing, loyalty, live café, seasons + astro dates, festival mail,
+  hub/services/              booking, booking times & pricing, loyalty, live café, seasons + astro dates, festival mail,
                              broadcasts, visits, files (encryption), backups, firewall helpers, emails
   hub/mail_backends.py       Resend email backend
   hub/firewall.py            firewall + security-header middleware
+  hub/express.py             answers from memory for what everybody opens (production)
   hub/consumers.py           live café WebSocket
   hub/management/commands/   trigger, season, firewall, seeds, backups
   hub/templates/emails/      branded HTML emails
-  deploy/                    oracle-setup.sh, update.sh, backup-db.sh, Caddyfile.api
+  deploy/                    oracle-setup.sh, update.sh, backup-db.sh, size-host.sh, tune-host.sh, Caddyfile.api
   docker-compose.yml         development · docker-compose.prod.yml production (API + Caddy HTTPS)
 frontend/
   src/pages/                 public site, player dashboard, admin console
-  src/live/                  3D scene, 2D plan, live data hook
+  src/booking/               /book for guests and players, the staff booking form
+  src/live/                  live café: 3D engine, 4D walk, 2D plan, live data hook
   src/arcade/                canvas games + drawn sprites
-  src/components/            layout, cards, booking flow, season art, themed Select
+  src/fx/                    festival effects (drawn in a worker)
+  src/components/            layout, cards, festival greeting, first-visit tours, themed Select
   public/                    logo, icons/, splash/, manifest.webmanifest, sw.js
   netlify.toml               Netlify build + redirects
 ```

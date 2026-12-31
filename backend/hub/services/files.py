@@ -97,7 +97,8 @@ class ByteLRU:
             self.used = 0
 
 
-LRU = ByteLRU(int(getattr(settings, "FILE_LRU_MB", 32)) * 1024 * 1024)
+# With the express lane on, that one keeps the pictures (hub/express.py): no second copy here.
+LRU = ByteLRU(0 if settings.EXPRESS_LANE else settings.FILE_LRU_MB * 1024 * 1024)
 
 
 # ───────────────────────── type sniffing ─────────────────────────

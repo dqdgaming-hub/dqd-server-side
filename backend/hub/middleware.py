@@ -26,6 +26,7 @@ class RequestTimingMiddleware:
 #   • every successful change (POST/PUT/PATCH/DELETE) that has no specific log entry yet
 # Page views are logged by /api/track/visit. Nothing sensitive is stored: only field names, never values.
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+QUESTIONS = ("/api/quote",)  # sent as POST but nothing is saved: a price check for every time somebody taps
 QUIET_PATHS = ("/api/track/visit", "/api/auth/refresh", "/api/health", "/api/files/", "/api/track/error", "/api/track/view")
 ERROR_ACTIONS = {400: ("validation_failed", "info"), 401: ("unauthorized", "warning"), 403: ("access_denied", "warning"),
                  404: ("not_found", "info"), 405: ("method_not_allowed", "info"), 429: ("rate_limited", "warning")}
@@ -80,7 +81,7 @@ class ActivityLogMiddleware:
         if not path.startswith("/api/") or request.method == "OPTIONS" or path.startswith(QUIET_PATHS):
             return
         status = response.status_code
-        is_write = request.method in WRITE_METHODS
+        is_write = request.method in WRITE_METHODS and path not in QUESTIONS
         if status < 400 and (not is_write or getattr(request, "_activity_logged", False)):
             return
         # An expired sign-in token (refreshed or signed out automatically by the website) is not worth a log line;

@@ -3,7 +3,7 @@
 Covers health, auth (OTP signup, lockouts, OTP timeout), roles & permissions, bookings and capacity,
 loyalty earning/claiming/refunds, WhatsApp lead confirmation, feedback, seasons and encrypted backups.
 """
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from io import BytesIO
 
@@ -328,6 +328,131 @@ class DurationPriceTests(Base):
         self.assertEqual(r.status_code, 400)
 
 
+class BookingTimesTests(Base):
+    """Admin → Settings → Booking times: the gap between start times, the admin's own times, typed times."""
+
+    def setUp(self):
+        super().setUp()
+        st = SiteSetting.get()
+        st.open_hour, st.close_hour = 15, 3  # 3 PM - 3 AM, past midnight like the real venue
+        st.save()
+        self.sa = self.login("boss@dqd.test")
+        self.weekday = (timezone.localdate() + timedelta(days=1)).weekday()
+
+    def settings(self, **data):
+        return self.client.patch("/api/admin/site-settings", data, content_type="application/json", **self.sa)
+
+    def slots(self, hours=1, day=None, **extra):
+        r = self.client.get("/api/slots", {"kind": "game", "id": str(self.game.uid), "date": day or self.day, "players": 2, "hours": hours, **extra})
+        self.assertEqual(r.status_code, 200, r.content)
+        return [x["time"] for x in r.json()["slots"]]
+
+    def quote(self, time, hours=1, auth=None, **extra):
+        return self.post("/api/quote", {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": time, "hours": hours,
+                                        "players": 2, **extra}, **(auth or {}))
+
+    def test_gap_between_start_times(self):
+        self.assertEqual(self.slots(), ["15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00"])
+        self.assertEqual(self.slots(hours=3)[-1], "00:00")  # the last start leaves room for the whole session
+        self.assertEqual(self.settings(slot_minutes=30).json()["slot_minutes"], 30)
+        half = self.slots()
+        self.assertEqual((half[:3], half[-1]), (["15:00", "15:30", "16:00"], "02:00"))
+        self.assertEqual(self.settings(slot_minutes=15).status_code, 200)
+        self.assertEqual(len(self.slots()), 45)  # 3 PM … 2 AM
+        for bad in (45, "often", None):
+            self.assertIn("slot_minutes", self.settings(slot_minutes=bad).json()["errors"])
+
+    def test_own_times_by_weekday_and_date(self):
+        other = (self.weekday + 1) % 7
+        r = self.settings(custom_times=[{"time": "00:45"}, {"time": "16:20", "days": [self.weekday]}, {"time": "17:10", "days": [other]},
+                                        {"time": "18:40", "date": self.day}, {"time": "16:20", "days": [self.weekday]}])
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([x["time"] for x in r.json()["custom_times"]], ["16:20", "17:10", "18:40", "00:45"])  # night order, no repeats
+        times = self.slots()
+        self.assertEqual(times[:6], ["15:00", "16:00", "16:20", "17:00", "18:00", "18:40"])
+        self.assertIn("00:45", times)
+        self.assertNotIn("17:10", times)
+        # the website gets them too, for the WhatsApp form
+        booking = self.client.get("/api/site").json()["booking"]
+        self.assertEqual((booking["slot_minutes"], booking["any_time"], len(booking["times"])), (60, True, 4))
+        # only the admin's own times
+        self.assertEqual(self.settings(slot_minutes=0).status_code, 200)
+        self.assertEqual(self.slots(), ["16:20", "18:40", "00:45"])
+        self.assertIn("slot_minutes", self.settings(custom_times=[]).json()["errors"])  # customers would have no times at all
+
+    def test_own_times_are_checked(self):
+        yesterday = (timezone.localdate() - timedelta(days=1)).isoformat()
+        for rows, text in (([{"time": "11:00"}], "outside your opening hours (3 PM to 3 AM)"), ([{"time": "25:00"}], "Pick a time"),
+                           ([{"time": "16:20", "days": [9]}], "Pick the days"), ([{"time": "16:20", "date": yesterday}], "already passed"),
+                           ("soon", "list of times"), ([{"time": "16:20", "date": "someday"}], "Pick the days")):
+            r = self.settings(custom_times=rows)
+            self.assertEqual(r.status_code, 400, rows)
+            self.assertIn(text, str(r.json()["errors"]["custom_times"]), rows)
+        # shorter opening hours: times that no longer fit stop showing, and saving other settings still works
+        self.settings(custom_times=[{"time": "02:15"}])
+        self.assertIn("02:00", self.slots())
+        self.assertEqual(self.settings(close_hour=1).status_code, 200)
+        self.assertNotIn("02:15", self.slots("0.5"))
+
+    def test_typed_times_can_be_switched_off(self):
+        self.assertEqual(self.quote("16:25").status_code, 200)  # any minute is fine by default
+        self.settings(any_time=False, custom_times=[{"time": "17:35"}])
+        r = self.quote("16:25")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("start times shown", str(r.json()["errors"]["time"]))
+        self.assertEqual([self.quote(t).status_code for t in ("16:00", "17:35", "01:00")], [200, 200, 200])
+        self.assertFalse(self.client.get("/api/slots", {"kind": "game", "id": str(self.game.uid), "date": self.day}).json()["any_time"])
+        lead = {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "players": 2, "phone": "9876543210"}
+        self.assertIn("time", self.post("/api/track/guest-booking", {**lead, "time": "16:25"}).json()["errors"])
+        self.assertEqual(self.post("/api/track/guest-booking", {**lead, "time": "17:35"}).status_code, 200)
+        self.assertEqual(self.quote("16:25", auth=self.sa).status_code, 200)  # staff choose any time
+
+    def test_after_midnight_tonight_can_still_be_booked(self):
+        from unittest import mock
+
+        night = timezone.make_aware(datetime(2027, 1, 1, 0, 40))  # New Year's night, open until 3 AM
+        with mock.patch("django.utils.timezone.now", return_value=night):
+            body = {"kind": "game", "item_id": str(self.game.uid), "date": "2026-12-31", "players": 2, "hours": 1}
+            r = self.post("/api/quote", {**body, "time": "01:00"})
+            self.assertEqual((r.status_code, r.json()["start_at"][:16]), (200, "2027-01-01T01:00"), r.content)
+            self.assertIn("already passed", str(self.post("/api/quote", {**body, "time": "23:00"}).json()["errors"]["time"]))
+            self.assertIn("already passed", str(self.post("/api/quote", {**body, "date": "2026-12-30", "time": "01:00"}).json()["errors"]["date"]))
+            open_now = [x["time"] for x in self.client.get("/api/slots", {"kind": "game", "id": str(self.game.uid), "date": "2026-12-31"}).json()["slots"] if x["available"]]
+            self.assertEqual(open_now, ["01:00", "02:00"])
+
+    def test_staff_custom_length_and_hours(self):
+        body = {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "players": 2, "guest_name": "Walk In", "guest_phone": "9000000055"}
+        r = self.post("/api/admin/bookings", {**body, "time": "16:20", "hours": 1.5}, **self.sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get(code=r.json()["code"])
+        self.assertEqual((f"{timezone.localtime(b.start_at):%H:%M}", b.hours, b.total), ("16:20", 1.5, 300))  # 100 an hour x 2 x 1.5
+        # a private morning party: only when staff say so
+        r = self.post("/api/admin/bookings", {**body, "time": "11:00", "hours": 8}, **self.sa)
+        self.assertIn("We're open 3 PM to 3 AM", str(r.json()["errors"]["time"]))
+        r = self.post("/api/admin/bookings", {**body, "time": "11:00", "hours": 8, "outside_hours": True}, **self.sa)
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get(code=r.json()["code"])
+        self.assertEqual((timezone.localtime(b.start_at).date().isoformat(), f"{timezone.localtime(b.end_at):%H:%M}"), (self.day, "19:00"))
+        # running late after closing stays the same night
+        r = self.post("/api/admin/bookings", {**body, "time": "02:00", "hours": 2, "outside_hours": True}, **self.sa)
+        self.assertEqual((timezone.localtime(Booking.objects.get(code=r.json()["code"]).start_at).date() - timedelta(days=1)).isoformat(), self.day)
+        # customers can't use the switch
+        auth = self.login("player@dqd.test")
+        self.assertEqual(self.book(auth, hour=11, outside_hours=True).status_code, 400)
+
+    def test_whatsapp_request_keeps_the_length_and_price(self):
+        body = {"kind": "game", "item_id": str(self.game.uid), "date": self.day, "time": "18:00", "players": 3, "phone": "98765 43210", "name": "Asha"}
+        r = self.post("/api/track/guest-booking", {**body, "hours": 2})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("Time: 6:00 PM for 2 hrs", r.json()["message"])
+        self.assertIn("Price shown: ₹600", r.json()["message"])
+        lead = GuestLead.objects.get()
+        self.assertEqual(lead.hours, 2)
+        self.assertIn("hours", self.post("/api/track/guest-booking", {**body, "hours": 40}).json()["errors"])
+        r = self.post(f"/api/admin/leads/{lead.uid}/confirm", **self.sa)  # converts with the length they asked for
+        self.assertEqual((r.status_code, Booking.objects.get(code=r.json()["booking"]["code"]).hours), (201, 2))
+
+
 class LoyaltyTests(Base):
     def test_earn_claim_and_refund(self):
         auth = self.login("player@dqd.test")
@@ -401,19 +526,55 @@ class LeadAndFeedbackTests(Base):
 class SeasonTests(Base):
     def test_priority_and_handover(self):
         st = SiteSetting.get()
-        self.assertEqual(seasons.current(st, date(2026, 12, 15))["key"], "christmas")
-        self.assertEqual(seasons.current(st, date(2026, 12, 25))["key"], "christmas")
-        self.assertEqual(seasons.current(st, date(2026, 12, 29))["key"], "christmas")  # 4 more days after the 25th
-        self.assertIsNone(seasons.current(st, date(2026, 12, 30)))  # New Year effects start only on the eve
-        self.assertEqual(seasons.current(st, date(2026, 12, 31))["key"], "new_year")
-        self.assertIsNone(seasons.current(st, date(2026, 12, 14)))  # Christmas starts 10 days before
-        self.assertIsNone(seasons.current(st, date(2027, 1, 20)))  # other festivals: 5 days before (Republic Day from 21 Jan)
-        self.assertEqual(seasons.current(st, date(2027, 1, 21))["key"], "republic_day")
-        self.assertIsNone(seasons.current(st, date(2027, 1, 27)))  # and they end on the day
+
+        def on(*d):
+            cur = seasons.current(st, date(*d))
+            return cur and (cur["key"], cur["phase"])
+
+        # Christmas: still decorations from 1 December, effects + greeting only from 5 days before, over after the 25th
+        self.assertIsNone(on(2026, 11, 30))
+        self.assertEqual(on(2026, 12, 1), ("christmas", "decor"))
+        self.assertEqual(on(2026, 12, 19), ("christmas", "decor"))
+        self.assertEqual(on(2026, 12, 20), ("christmas", "live"))
+        self.assertEqual(on(2026, 12, 25), ("christmas", "live"))
+        self.assertIsNone(on(2026, 12, 26))
+        # New Year: 27 December to 1 January
+        self.assertEqual(on(2026, 12, 27), ("new_year", "live"))
+        self.assertEqual(on(2027, 1, 1), ("new_year", "live"))
+        self.assertIsNone(on(2027, 1, 2))
+        # Republic Day like every other festival: 21 to 26 January
+        self.assertIsNone(on(2027, 1, 20))
+        self.assertEqual(on(2027, 1, 21), ("republic_day", "live"))
+        self.assertIsNone(on(2027, 1, 27))
         st.season_mode, st.manual_season = "manual", "onam"
         self.assertEqual(seasons.current(st)["key"], "onam")
         st.season_mode = "off"
         self.assertIsNone(seasons.current(st, date(2026, 12, 20)))
+
+    def test_every_festival_runs_five_days_before_until_its_own_day(self):
+        self.assertEqual(seasons.LEAD_DAYS, 5)
+        for key in seasons.SEASONS:
+            d = seasons.season_date(key, 2027)
+            if d:  # the annual fest has no date until the admin sets one
+                self.assertEqual(seasons.window(key, d), (d - timedelta(days=5), d), key)
+        dressed = [k for k in seasons.SEASONS if (d := seasons.season_date(k, 2027)) and seasons.dressed(k, d) != seasons.window(k, d)]
+        self.assertEqual(dressed, ["ramadan", "christmas"])
+
+    def test_preview_shows_any_festival_without_changing_the_site(self):
+        r = self.client.get("/api/season?preview=onam").json()["season"]
+        self.assertEqual((r["key"], r["phase"], r["mode"]), ("onam", "live", "preview"))
+        self.assertIsNone(self.client.get("/api/season?preview=nope").json()["season"])
+        self.assertNotEqual((self.client.get("/api/site").json()["season"] or {}).get("mode"), "preview")
+
+    def test_daily_check_mails_when_effects_start_and_end_not_for_decorations(self):
+        from unittest import mock
+
+        from hub import tasks
+
+        with mock.patch.object(tasks.festival_greetings_today_task, "delay"):
+            for day, want in ((date(2026, 12, 5), "none"), (date(2026, 12, 20), "christmas"), (date(2026, 12, 26), "none")):
+                with mock.patch("django.utils.timezone.localdate", return_value=day):
+                    self.assertEqual(tasks.season_check_task(), want, day)
 
 
 class FilesAndBackupTests(Base):
@@ -447,7 +608,9 @@ class KeralaSeasonTests(Base):
     def test_month_long_ramadan_hands_over_to_eid(self):
         st = SiteSetting.get()
         self.assertEqual(seasons.current(st, date(2027, 1, 26))["key"], "republic_day")
-        self.assertEqual(seasons.current(st, date(2027, 2, 20))["key"], "ramadan")      # mid-Ramadan
+        self.assertEqual(seasons.current(st, date(2027, 2, 8))["phase"], "live")         # the first day of Ramadan
+        self.assertEqual(seasons.current(st, date(2027, 2, 20))["key"], "ramadan")      # mid-Ramadan: decorations only
+        self.assertEqual(seasons.current(st, date(2027, 2, 20))["phase"], "decor")
         self.assertEqual(seasons.current(st, date(2027, 3, 8))["key"], "eid_ul_fitr")    # Eid lead-up wins
         self.assertEqual(seasons.current(st, date(2027, 8, 15))["key"], "independence_day")
         self.assertEqual(seasons.current(st, date(2027, 10, 31))["key"], "halloween")      # Halloween's own day
@@ -1090,7 +1253,7 @@ class AstroDatesTests(TestCase):
 
 
 class NewYearTimingTests(TestCase):
-    def test_new_year_effects_eve_greeting_at_midnight(self):
+    def test_new_year_effects_five_days_before_greeting_at_midnight(self):
         from datetime import date as D
 
         from hub.services import seasons
@@ -1098,13 +1261,14 @@ class NewYearTimingTests(TestCase):
         st = SiteSetting.get()
         st.season_mode = "auto"
         st.save()
-        self.assertNotEqual((seasons.current(st, today=D(2026, 12, 30)) or {}).get("key"), "new_year")  # not before the eve
+        self.assertIsNone(seasons.current(st, today=D(2026, 12, 26)))  # not before the 27th
+        early = seasons.current(st, today=D(2026, 12, 28))
+        self.assertEqual((early["key"], early["days_left"]), ("new_year", 4))
+        self.assertIn("countdown", early["greeting_before"])  # shown until midnight, never "Happy New Year" too early
         eve = seasons.current(st, today=D(2026, 12, 31))
-        self.assertEqual(eve["key"], "new_year")
-        self.assertEqual(eve["greet_from"], "2027-01-01T00:00:00+05:30")  # greeting waits for midnight
+        self.assertEqual(eve["greet_from"], "2027-01-01T00:00:00+05:30")  # the wish itself waits for midnight
         self.assertEqual(seasons.current(st, today=D(2027, 1, 1))["key"], "new_year")
-        self.assertEqual(seasons.current(st, today=D(2027, 1, 5))["key"], "new_year")  # effects 4 more days after
-        self.assertNotEqual((seasons.current(st, today=D(2027, 1, 6)) or {}).get("key"), "new_year")
+        self.assertIsNone(seasons.current(st, today=D(2027, 1, 2)))  # over after the day
 
 
 

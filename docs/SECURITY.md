@@ -22,7 +22,8 @@ if they disagree, fix this file in the same change (AGENTS.md §2).
 | — | 6/hour per address | any code sent to one email/phone, whichever IP asks (`OTP_PER_TARGET_HOUR`) |
 | `refresh` | 30/min | token refresh |
 | `lead` | 10/min | WhatsApp booking requests, feedback |
-| `booking` | 20/min | my bookings, price quotes |
+| `booking` | 20/min | my bookings |
+| `quote` | 60/min | price checks while choosing a time (one per tap) |
 | `track` | 60/min | page-view and game/event view beacons |
 | `crash` | 10/min | browser crash reports |
 | `pdf` | 20/min | ticket PDFs, review QR PDF |
@@ -30,6 +31,12 @@ if they disagree, fix this file in the same change (AGENTS.md §2).
 | `anon` / `user` | 120/min / 600/min | everything else |
 
 Poster PDFs (`/api/posters/<slug>.pdf`) are built once per saved version and then served from the cache.
+
+What everybody opens (home, games, prices, menu, live status, uploaded pictures) is answered from memory in production,
+before Django (`hub/express.py`). The same rules hold there: only known website origins, no attack tools, no blocked
+address (the list is re-read every 5 s; without a list younger than a minute, requests take the normal road), a limit per
+address (4 × `FIREWALL_RATE_PER_MIN`), and only for requests without a sign-in or parameters, so no answer meant for one
+person can reach another. Page views are counted there too, with the `track` limit and at most 4 KB each.
 
 ## 3. Client IP
 
@@ -66,7 +73,9 @@ firewall see (`hub/services/net.py`).
 - **Dependencies** (`pip-audit` and `npm audit`, 2026-12-20): Django 6.0.11, djangorestframework 3.18.2,
   cryptography 50.0.0, autobahn ≥ 26.10.1 and cross-spawn 7.1.2 clear every published advisory. Re-run both audits
   before each release. `pip` inside the build image has advisories of its own (build-time only).
-- `caddy validate` has not been run on the new Caddyfile (Caddy isn't installed on the dev machine). Run it on the
-  server before reloading (DEPLOYMENT.md → Scaling, security and file storage).
+- `deploy/Caddyfile.api` has not been tried with a real Caddy yet (it isn't installed on the dev machine). `deploy/update.sh`
+  runs `caddy validate` on the server first and changes nothing when the file has a mistake.
+- With two servers (DEPLOYMENT.md → *Two servers*) the database, Redis and API ports are open on the private address. The
+  Oracle Security List must allow them only from the other server: Docker's ports go past the VM's own firewall.
 - Google One Tap and "Continue with Google" appear only when `GOOGLE_CLIENT_ID` is set in `.env.production`
   (the site reads it from `/api/site`).

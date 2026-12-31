@@ -154,7 +154,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
+        "config.throttles.SignedInRateThrottle",
         "rest_framework.throttling.ScopedRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
@@ -164,6 +164,7 @@ REST_FRAMEWORK = {
         "otp": env("THROTTLE_OTP", "5/min"),
         "lead": env("THROTTLE_LEAD", "10/min"),
         "booking": env("THROTTLE_BOOKING", "20/min"),
+        "quote": env("THROTTLE_QUOTE", "60/min"),      # price checks while choosing a time (one per tap)
         "crash": env("THROTTLE_CRASH", "10/min"),  # browser crash reports
         "track": env("THROTTLE_TRACK", "60/min"),      # page-view beacons
         "refresh": env("THROTTLE_REFRESH", "30/min"),  # token refresh
@@ -266,6 +267,10 @@ FILE_ENCRYPTION_KEY = env("FILE_ENCRYPTION_KEY", "")
 FILE_ENCRYPTION_KEYS_OLD = env("FILE_ENCRYPTION_KEYS_OLD", "")
 # Decrypted hot public images kept in each web process (MB).
 FILE_LRU_MB = env_int("FILE_LRU_MB", 32)
+# Answer the public pages everybody opens before Django starts to work (hub/express.py). Production only.
+EXPRESS_LANE = False
+# Seconds that free times and price checks may reuse the game, its prices and the settings (hub/services/recent.py).
+QUESTION_MEMORY = 0
 # Backup files are encrypted with this passphrase. Keep it safe: without it a backup cannot be restored.
 BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", "")
 BACKUP_DIR = BASE_DIR / "backups"
@@ -318,7 +323,7 @@ CELERY_BEAT_SCHEDULE = {
 CACHE_URL = env("CACHE_URL", "")
 CACHES = {
     "default": (
-        {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_URL, "KEY_PREFIX": "dqd",
+        {"BACKEND": "config.cache.SharedRedisCache", "LOCATION": CACHE_URL, "KEY_PREFIX": "dqd",
          "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2}}
         if CACHE_URL
         else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}

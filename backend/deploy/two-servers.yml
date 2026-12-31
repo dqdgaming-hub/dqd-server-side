@@ -1,0 +1,14 @@
+# Optional: two servers share the visitors (DEPLOYMENT.md → "Two servers"). deploy/update.sh adds this file to
+# docker-compose.prod.yml when .env.production has a PRIVATE_IP; one server alone doesn't need it.
+# It opens the ports the two use to reach each other. Oracle maps a VM's public address onto its private one, so the
+# security list has to keep strangers out of these ports, and Redis gets a password (Postgres has one already).
+services:
+  db:
+    ports: ["${PRIVATE_IP:?}:5432:5432"]
+  redis:
+    ports: ["${PRIVATE_IP:?}:6379:6379"]
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?two servers need a REDIS_PASSWORD (DEPLOYMENT.md)}"
+      REDISCLI_AUTH: "${REDIS_PASSWORD}"
+  backend:
+    ports: ["${PRIVATE_IP:?}:8000:8000"]

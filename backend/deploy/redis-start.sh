@@ -14,9 +14,11 @@ if [ "$limit" != "max" ] && [ "$limit" -gt 0 ] 2>/dev/null && [ $((limit / 1024)
 else
   cap_mb=$((mem_kb / 1024 / 10))               # 10 % of the host
 fi
-[ "$cap_mb" -lt 64 ] && cap_mb=64
+[ "$cap_mb" -lt 40 ] && cap_mb=40
 [ "$cap_mb" -gt 4096 ] && cap_mb=4096
 max="${REDIS_MAXMEMORY:-${cap_mb}mb}"
 echo "redis-start: maxmemory=${max} policy=volatile-lru"
-exec redis-server --appendonly yes --maxmemory "$max" --maxmemory-policy volatile-lru \
-  --maxmemory-samples 10 --tcp-keepalive 60
+[ -z "${REDIS_PASSWORD:-}" ] || set -- --requirepass "$REDIS_PASSWORD"   # only with two servers (deploy/two-servers.yml)
+# The append-only file is the saved copy; --save "" switches off the second one (a snapshot every few minutes).
+exec redis-server --appendonly yes --save "" --maxmemory "$max" --maxmemory-policy volatile-lru \
+  --maxmemory-samples 10 --tcp-keepalive 60 "$@"

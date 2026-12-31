@@ -1,6 +1,7 @@
 import logging
 from datetime import date as Date
 from datetime import datetime
+from decimal import Decimal
 
 from django.conf import settings
 from django.db.models import Count, Q
@@ -8,8 +9,9 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import cache_control
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -20,10 +22,12 @@ from hub.serializers import (CategorySerializer, ComboSerializer, EventSerialize
                              HappyHourSerializer, MenuItemSerializer, ScreenSerializer)
 from hub.services import seasons
 from hub.services import birthday_offer, pubcache
-from hub.services.booking import day_slots, get_item, quote, validate_request
+from hub.services import timings, visits
+from hub.services.booking import day_slots, duration_label, get_item, quote, validate_request, window
 from hub.services import files
 from hub.services.logs import log
 from hub.services.net import client_ip, device_info
+from hub.services.recent import question, recent
 from hub.services.tickets import reviews_qr_pdf, reviews_qr_png
 
 logger = logging.getLogger("hub")
@@ -39,6 +43,8 @@ def site_info():
         # Public OAuth web client id (not a secret) - served at runtime so it isn't baked into the JS bundle.
         "google_client_id": settings.GOOGLE_CLIENT_ID,
         "season": seasons.current(),
+        # Start times customers can pick (Admin → Settings → Booking times)
+        "booking": timings.payload(hours),
         "loyalty_claim_min": hours.loyalty_claim_min, "loyalty_point_value": hours.loyalty_point_value,
         "google_review_url": hours.google_review_url,
         # Live open/closed status: staff can close the venue for today from Settings.
@@ -136,6 +142,7 @@ def _int(v, default, name):
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
+@question
 def slots(request):
     """?kind=game&id=1&date=2026-11-22&players=2&hours=1"""
     kind = request.query_params.get("kind")
@@ -151,11 +158,13 @@ def slots(request):
         day = Date.fromisoformat(request.query_params.get("date") or timezone.localdate().isoformat())
     except ValueError:
         raise ValidationError({"date": "Invalid date."})
-    return Response({"date": day, "slots": day_slots(kind, item, day, hours, players)})
+    st = recent("settings", m.SiteSetting.get)
+    return Response({"date": day, "slots": day_slots(kind, item, day, hours, players, st), "any_time": st.any_time})
 
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@question
 def quote_view(request):
     """Price + availability check for any chosen start (custom time supported)."""
     from hub.serializers import BookingRequestSerializer
@@ -167,7 +176,8 @@ def quote_view(request):
     item = get_item(d["kind"], d["item_id"])
     day = d.get("date") or getattr(item, "date", None)
     staff = bool(request.user.is_authenticated and request.user.is_staff)
-    start_at, end_at = validate_request(d["kind"], item, day, d.get("time"), d.get("hours", 1), d["players"], staff=staff)
+    start_at, end_at = validate_request(d["kind"], item, day, d.get("time"), d.get("hours", 1), d["players"], staff=staff,
+                                        any_hours=d["outside_hours"])
     if d["kind"] == "event":
         available = event_seats_left(item) >= d["players"]
     else:
@@ -178,70 +188,27 @@ def quote_view(request):
     return Response({"available": available, "start_at": start_at, "end_at": end_at, **q})
 
 
-# ───────────── tracking: visitors & guest leads ─────────────
-def _touch_visitor(request, vid, extra=None, view=True):
-    """Upsert the browser's visitor row. view=True counts a page view (and a new session after 30 quiet minutes)."""
-    from hub.services import visits
-
-    if not vid:
-        return None
-    vid = str(vid)[:64]
-    info = device_info(request)
-    extra = extra or {}
-    path = str(extra.get("last_path") or "")[:255]
-    ref = str(extra.get("referrer") or "")[:255]
-    if ref and not ref.startswith(("http://", "https://")):
-        ref = ""
-    v, created = m.Visitor.objects.get_or_create(visitor_id=vid, defaults={"ip": client_ip(request), **info, "first_path": path, "referrer": ref})
-    prev_seen = None if created else v.updated_at
-    if not created and view:
-        if timezone.now() - v.updated_at > visits.SESSION_GAP:
-            v.visits += 1
-        v.page_views += 1
-    if ref and not v.referrer:
-        v.referrer = ref
-    v.ip = client_ip(request)
-    for k, val in info.items():
-        setattr(v, k, val)
-    for k in ("screen", "language", "timezone", "last_path"):
-        if extra.get(k):
-            setattr(v, k, str(extra[k])[: m.Visitor._meta.get_field(k).max_length])
-    if extra.get("browser_email") and "@" in extra["browser_email"]:
-        v.browser_email = extra["browser_email"][:254]
-    if request.user.is_authenticated:
-        v.user = request.user
-    v.save()
-    if view:
-        visits.record(created, prev_seen)
-    return v
-
-
-
-
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def stats(request):
     """Home page counters: visitors, bookings, happy customers (cached for 2 minutes)."""
-    from hub.services import visits
-
     return Response(visits.public_stats())
 
 
+# ───────────── tracking: visitors & guest leads ─────────────
+class PlainJSONParser(JSONParser):
+    """The website sends its counters with navigator.sendBeacon: JSON labelled as plain text, because the browser then
+    doesn't have to ask for permission (a CORS preflight) first."""
+    media_type = "text/plain"
+
+
+# In production these two are normally answered by the express lane, which saves them in batches (hub/express.py).
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@parser_classes([JSONParser, PlainJSONParser])
 def track_visit(request):
-    from hub.services import viewcounts
-
-    v = _touch_visitor(request, request.data.get("visitor_id"), request.data)
-    path = str(request.data.get("last_path") or "")[:200]
-    if v:  # a visitor id exists only after the visitor accepted tracking on the cookie banner
-        viewcounts.count_page(path or "/")
-    meta = {"visitor_id": v.visitor_id} if v else {}
-    if request.data.get("referrer"):
-        meta["referrer"] = str(request.data["referrer"])[:200]
-    if v and v.page_views <= 1:
-        meta["first_visit"] = True
-    log(request, "page_view", "visit", path or "/", **meta)
+    data = request.data if isinstance(request.data, dict) else {}
+    visits.save([(client_ip(request), request.META.get("HTTP_USER_AGENT", ""), data, request.user if request.user.is_authenticated else None)])
     return Response({"ok": True})
 
 
@@ -277,6 +244,7 @@ def _clean_email(raw, field):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@parser_classes([JSONParser, PlainJSONParser])
 def track_view(request):
     """A game or event was opened (detail page or card pop-up). Counted per day, only for visitors who accepted tracking."""
     from hub.services import viewcounts
@@ -320,7 +288,7 @@ def guest_lead(request):
     else:
         try:
             day = Date.fromisoformat(str(d.get("date") or ""))
-            if day < timezone.localdate():
+            if day < timings.business_today():
                 errors["date"] = "That date has already passed. Pick today or a later day."
         except ValueError:
             errors["date"] = "Pick the day you want to come."
@@ -329,9 +297,13 @@ def guest_lead(request):
             errors["time"] = "Pick a start time from the list."
         else:
             try:
-                time_str = datetime.strptime(time_str, "%H:%M").strftime("%H:%M")
+                start = datetime.strptime(time_str, "%H:%M").time()
+                time_str = f"{start:%H:%M}"
+                if day and not timings.offered(day, start):
+                    errors["time"] = "Pick one of the start times shown for that day."
             except ValueError:
                 errors["time"] = "Pick a start time from the list."
+    length = _lead_hours(kind, item, d.get("hours"), errors)
     try:
         email = _clean_email(d.get("email"), "email")
     except ValidationError as e:
@@ -349,11 +321,11 @@ def guest_lead(request):
         source = "google"
     else:
         source = ""
-    visitor = _touch_visitor(request, d.get("visitor_id"), d, view=False)
     info = device_info(request)
+    visitor = visits.touch(d.get("visitor_id"), client_ip(request), info["user_agent"], d, user, view=False)[0]
     lead = m.GuestLead.objects.create(
         visitor=visitor, user=user, name=name, kind=kind, item_id=str(item.uid), item_title=item.title, date=day, time=time_str,
-        players=players, phone=phone, email=email, email_source=source, browser_email=google, ip=client_ip(request),
+        hours=length, players=players, phone=phone, email=email, email_source=source, browser_email=google, ip=client_ip(request),
         user_agent=info["user_agent"], device_type=info["device_type"], os=info["os"], browser=info["browser"],
     )
     # Counts only: no phone numbers or emails in the activity log.
@@ -364,9 +336,12 @@ def guest_lead(request):
         f"Hi {settings.VENUE_NAME}! I'd like to book:",
         f"{label}: {item.title}",
         f"Date: {day:%a, %d %b %Y}",
-        f"Time: {time_label(time_str)}",
+        f"Time: {time_label(time_str)}" + (f" for {duration_label(length)}" if length and kind != "event" else ""),
         f"People: {players}",
     ]
+    total = _lead_price(kind, item, day, time_str, length, players)
+    if total is not None:
+        lines.append(f"Price shown: ₹{total:,.0f} (pay at the venue)")
     if name:
         lines.append(f"Name: {name}")
     lines.append(f"Mobile: {pretty_phone(phone)}")
@@ -375,7 +350,37 @@ def guest_lead(request):
     lines.append(f"Ref: L{lead.id}")
     text = "\n".join(lines)
     return Response({**whatsapp_links(text), "message": text, "lead_id": str(lead.uid), "ref": f"L{lead.id}",
-                     "summary": {"item": item.title, "kind": kind, "date": day, "time": time_str, "players": players, "name": name}})
+                     "summary": {"item": item.title, "kind": kind, "date": day, "time": time_str, "hours": length, "players": players,
+                                 "name": name, "total": total}})
+
+
+def _lead_hours(kind, item, raw, errors):
+    """Session length asked for on the booking page (None when the form didn't ask: events, older pages)."""
+    if kind == "combo":
+        return Decimal(item.duration_hours)
+    if kind == "event" or raw in (None, ""):
+        return None
+    try:
+        hours = Decimal(str(raw)).quantize(Decimal("0.1"))
+    except ArithmeticError:
+        hours = Decimal(0)
+    if not Decimal("0.5") <= hours <= settings.BOOKING_MAX_HOURS or hours * 2 != int(hours * 2):
+        errors["hours"] = f"Choose between 30 minutes and {settings.BOOKING_MAX_HOURS} hours."
+        return None
+    return hours
+
+
+def _lead_price(kind, item, day, time_str, length, players):
+    """The price the booking page showed, so staff and the customer start from the same number."""
+    if kind != "event" and not length:
+        return None
+    start = datetime.strptime(time_str, "%H:%M").time()
+    try:
+        start_at, end_at = window(kind, item, day, start, length)
+    except ValidationError:  # runs past closing time: staff agree the time first
+        return None
+    local = timezone.localtime(start_at)
+    return quote(kind, item, local.date(), local.time(), round((end_at - start_at).total_seconds() / 1800) / 2, players)["total"]
 
 
 # ───────────── encrypted file delivery ─────────────
@@ -393,7 +398,9 @@ def serve_file(request, pk, variant=None):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def season(request):
-    return Response({"season": seasons.current()})
+    """The festival showing now. ?preview=onam returns that festival instead, so its look can be checked before its date."""
+    key = request.query_params.get("preview")
+    return Response({"season": seasons.preview(key) if key else seasons.current()})
 
 
 # ───────────── SEO: share previews, sitemap, robots ─────────────
@@ -453,7 +460,7 @@ def sitemap_entries():
     menu_items = list(m.MenuItem.objects.filter(status="active").only("id", "updated_at"))
     catalogue = games + events + combos + spaces + happy
     entries = [
-        ("/", "daily", "1.0", _lastmod(catalogue)),
+        ("/", "daily", "1.0", _lastmod(catalogue)), ("/book", "weekly", "0.9", None),
         ("/games", "daily", "0.9", _lastmod(games)), ("/events", "daily", "0.9", _lastmod(events)),
         ("/combos", "weekly", "0.8", _lastmod(combos)), ("/spaces", "weekly", "0.7", _lastmod(spaces)),
         ("/happy-hours", "weekly", "0.7", _lastmod(happy)), ("/menu", "weekly", "0.7", _lastmod(menu_items)),

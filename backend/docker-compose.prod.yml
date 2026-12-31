@@ -3,10 +3,13 @@
 # Caddy terminates HTTPS (automatic Let's Encrypt) for https://$API_DOMAIN and proxies everything to gunicorn
 # (REST API, live café WebSocket, /share previews, /sitemap.xml). Only 80/443 are exposed; Postgres and Redis stay private.
 #
-# Sizing: each container gets a CPU / memory limit below (defaults fit the Oracle Ampere A1 4 OCPU / 24 GB box;
-# run `bash deploy/size-host.sh` to print values for your VM and put them in .env.production). Inside each container
-# the worker counts, DB pool, Postgres memory and Redis maxmemory are computed at start from that limit
-# (config/sizing.py, deploy/postgres-start.sh, deploy/redis-start.sh). See DEPLOYMENT.md → "Scaling".
+# Sizing: each container gets a CPU / memory limit below (defaults fit the Oracle Ampere A1 4 OCPU / 24 GB box).
+# `bash deploy/size-host.sh --save` puts values for this VM into .env.production; the setup and update scripts run it.
+# Inside each container the worker counts, DB pool, Postgres memory and Redis maxmemory are computed at start from that
+# limit (config/sizing.py, deploy/postgres-start.sh, deploy/redis-start.sh). See DEPLOYMENT.md → "A small server".
+#
+# When the VM is busy or short of memory, visitors come first: `mem_reservation` is memory a container keeps while others
+# are swapped out, `cpu_shares` is its share of a busy CPU, `oom_score_adj` says who must go first if nothing helps.
 name: dqd
 
 x-logging: &logging
@@ -41,6 +44,8 @@ services:
     shm_size: "${DB_SHM_SIZE:-1g}"   # parallel queries use /dev/shm; Docker's 64 MB default is too small
     cpus: "${DB_CPUS:-2}"
     mem_limit: "${DB_MEM_LIMIT:-6g}"
+    mem_reservation: "${DB_MEM_KEEP:-96m}"
+    oom_score_adj: -600
     stop_grace_period: 60s           # let Postgres finish a clean shutdown checkpoint
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -61,6 +66,8 @@ services:
       - ./deploy/redis-start.sh:/usr/local/bin/redis-start.sh:ro
     cpus: "${REDIS_CPUS:-1}"
     mem_limit: "${REDIS_MEM_LIMIT:-1g}"
+    mem_reservation: "${REDIS_MEM_KEEP:-24m}"
+    oom_score_adj: -500
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 10 }
 
   backend:
@@ -71,40 +78,33 @@ services:
       DB_STATEMENT_TIMEOUT_MS: "${DB_STATEMENT_TIMEOUT_MS:-30000}"  # web requests only
     cpus: "${API_CPUS:-2}"
     mem_limit: "${API_MEM_LIMIT:-3g}"
+    mem_reservation: "${API_MEM_KEEP:-200m}"
+    oom_score_adj: -300
     stop_grace_period: 40s           # > gunicorn graceful_timeout (30 s)
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"]
+      test: ["CMD", "python", "-IS", "docker/healthcheck.py"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 60s
 
+  # Background jobs and, with -B, the clock that starts the scheduled ones (it used to be a container of its own: +107 MB).
+  # Exactly one of these: a second one would send every scheduled email twice.
   worker:
     <<: *api
     # Concurrency, prefetch, recycling and time limits come from settings (CELERY_WORKER_* / config/sizing.py).
-    command: ["celery", "-A", "config", "worker", "-l", "info", "-O", "fair"]
+    command: ["celery", "-A", "config", "worker", "-l", "info", "-O", "fair", "-B", "--schedule", "/tmp/celerybeat-schedule",
+              "--without-gossip", "--without-mingle", "--heartbeat-interval", "10"]
     environment:
       DB_POOL: "0"                   # prefork children keep one persistent connection each (CONN_MAX_AGE)
     cpus: "${WORKER_CPUS:-2}"
+    cpu_shares: 256                  # a quarter of the others' share: a mail-out never slows the website down
     mem_limit: "${WORKER_MEM_LIMIT:-2g}"
+    oom_score_adj: 300
     stop_grace_period: 5m            # warm shutdown: running tasks (time limit 300 s) finish before the stop
     healthcheck:
-      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
-      interval: 60s
-      timeout: 20s
-      retries: 3
-      start_period: 60s
-
-  beat:
-    <<: *api
-    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
-    environment:
-      DB_POOL: "0"
-    cpus: "0.5"
-    mem_limit: 384m
-    healthcheck:
-      # Beat rewrites its schedule file every few minutes (live-sync runs every 60 s); stale = stuck.
-      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule && test $$(( $$(date +%s) - $$(stat -c %Y /tmp/celerybeat-schedule) )) -lt 600"]
+      # The worker touches the first file every 10 s (config/celery.py), the clock saves its schedule every 3 minutes.
+      test: ["CMD-SHELL", "find /tmp/worker-alive -mmin -1 | grep -q . && find /tmp/celerybeat-schedule* -mmin -10 | grep -q ."]
       interval: 60s
       timeout: 5s
       retries: 3
@@ -117,6 +117,9 @@ services:
     environment:
       API_DOMAIN: "${API_DOMAIN:?set API_DOMAIN in .env.production}"
       ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env.production}"
+      # Every API server that answers visitors, separated by spaces. More than one: DEPLOYMENT.md → "Two servers".
+      API_UPSTREAMS: "${API_UPSTREAMS:-backend:8000}"
+      GOMEMLIMIT: "${CADDY_GOMEMLIMIT:-384MiB}"
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./deploy/Caddyfile.api:/etc/caddy/Caddyfile:ro
@@ -125,6 +128,8 @@ services:
       - ./logs/caddy:/var/log/caddy  # JSON access log on the host, read by fail2ban (DEPLOYMENT.md)
     cpus: "${CADDY_CPUS:-1}"
     mem_limit: "${CADDY_MEM_LIMIT:-512m}"
+    mem_reservation: "${CADDY_MEM_KEEP:-40m}"
+    oom_score_adj: -500
     depends_on:
       backend: { condition: service_healthy }
     healthcheck:

@@ -38,7 +38,8 @@ class Command(BaseCommand):
         self.stdout.write(f"Mode: {st.season_mode}" + (f" ({st.manual_season})" if st.season_mode == "manual" else ""))
         if cur:
             left = "" if cur["days_left"] is None else f", {cur['days_left']} day(s) to go"
-            self.stdout.write(self.style.SUCCESS(f"Live: {cur['name']} [{cur['key']}] effect={cur['effect']}{left}"))
+            what = "Live" if cur["phase"] == "live" else "Decorations only"
+            self.stdout.write(self.style.SUCCESS(f"{what}: {cur['name']} [{cur['key']}] effect={cur['effect']}{left}"))
         else:
             self.stdout.write("Live: none (normal theme)")
 
@@ -50,7 +51,8 @@ class Command(BaseCommand):
             self._show(st)
         elif action == "list":
             for row in seasons.calendar(st):
-                self.stdout.write(f"{row['date']}  {row['name']:<22} effects start {row['starts']}")
+                still = f"  decorations {row['decor_starts'] or row['starts']} to {row['decor_ends'] or row['ends']}" if row["decor_starts"] or row["decor_ends"] else ""
+                self.stdout.write(f"{row['date']}  {row['name']:<26} effects {row['starts']} to {row['ends']}{still}")
         elif action == "on":
             if not args or args[0] not in seasons.SEASONS:
                 raise CommandError(f"Pick a season: {keys}")
@@ -65,7 +67,8 @@ class Command(BaseCommand):
             day = self._date(args[0] if args else None)
             st.season_mode = "auto"  # preview uses calendar rules without saving
             cur = seasons.current(st, today=day)
-            self.stdout.write(f"{day}: " + (f"{cur['name']} ({cur['days_left']} day(s) to go)" if cur else "no season"))
+            still = "" if not cur or cur["phase"] == "live" else ", decorations only"
+            self.stdout.write(f"{day}: " + (f"{cur['name']} ({cur['days_left']} day(s) to go{still})" if cur else "no season"))
         elif action == "check":
             from hub.tasks import season_check_task
 

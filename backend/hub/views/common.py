@@ -39,7 +39,8 @@ def auth_payload(user, request=None, method="password", sid=None):
     return {"access": str(refresh.access_token), "refresh": str(refresh), "user": MeSerializer(user).data}
 
 
-JSON_FIELDS = ("games", "days", "perks", "hour_rates", "duration_prices", "permissions", "player_list", "amenities", "season_dates", "disabled_seasons")
+JSON_FIELDS = ("games", "days", "perks", "hour_rates", "duration_prices", "permissions", "player_list", "amenities", "season_dates", "disabled_seasons",
+               "custom_times")
 
 
 def normalized_data(request):

@@ -22,6 +22,9 @@ if not DATABASES["default"]["ENGINE"].endswith("postgresql"):  # noqa: F405
     raise ImproperlyConfigured("Use PostgreSQL in production (DB_ENGINE=django.db.backends.postgresql)")
 
 CELERY_TASK_ALWAYS_EAGER = False
+EXPRESS_LANE = env_bool("EXPRESS_LANE", True)
+QUESTION_MEMORY = env_int("QUESTION_MEMORY", 5)
+INSTALLED_APPS = [app for app in INSTALLED_APPS if app != "daphne"]  # noqa: F405  (only runserver needs it: 13 MB)
 
 # ── Hosts & origins ──
 if "*" in ALLOWED_HOSTS:  # noqa: F405

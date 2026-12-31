@@ -61,13 +61,16 @@ def birthday_wishes_task():
 
 @shared_task
 def season_check_task():
-    """Daily: work out today's festive season, log transitions and tell super admins."""
+    """Daily: work out today's festive season, log transitions and tell super admins when its effects start or end.
+    Days with still decorations only (Christmas from 1 Dec, the rest of Ramadan) count as "no season" here."""
     from hub.models import SiteSetting, User
     from hub.services import emails, seasons
     from hub.services.logs import log
 
     st = SiteSetting.get()
     cur = seasons.current(st)
+    if cur and cur["phase"] != "live":
+        cur = None
     key = cur["key"] if cur else ""
     festival_greetings_today_task.delay()  # on a festival day: greet the team, then recent players
     if key == st.active_season:
@@ -80,7 +83,7 @@ def season_check_task():
     if to:
         name = cur["name"] if cur else seasons.SEASONS.get(previous, {}).get("name", "Season")
         emails.send("season", to, f"Season mode: {name} {'is live' if cur else 'has ended'}",
-                    {"season": cur, "ended": not cur, "name": name, "date": timezone.localdate()})
+                    {"season": cur, "ended": not cur, "name": name, "date": timezone.localdate(), "lead_days": seasons.LEAD_DAYS})
     return key or "none"
 
 
