@@ -57,9 +57,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- media="print": the page doesn't wait for Google's server before it draws anything. src/main.jsx switches the fonts on. -->
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" data-fonts />
     <!-- Wordmark font: subset to just the letters in "DQD GAMING HUB" (a few KB). -->
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&text=DQDGAMINHUB%20&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&text=DQDGAMINHUB%20&display=swap" rel="stylesheet" media="print" data-fonts />
     <style>
       html, body { margin: 0; background: #E6E9EB; }
       html[data-theme="dark"], html[data-theme="dark"] body { background: #4A5155; }

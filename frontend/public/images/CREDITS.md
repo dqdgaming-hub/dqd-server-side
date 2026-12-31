@@ -31,4 +31,6 @@ Photos in `images/` are from [Unsplash](https://unsplash.com) and used under the
 - `images/arcade/orbit.webp` — https://unsplash.com/photos/1567095761054-7a02e69e5c43
 - `images/arcade/stack.webp` — https://unsplash.com/photos/1585620385456-4759f9b5c7d9
 
-Festive season artwork is hand-drawn SVG in src/components/SeasonArt.jsx (no third-party assets).
+The four `images/live-*.webp` pictures are screenshots of our own 3D café (src/live): from above while it opens, from inside for the home page.
+
+Festive season artwork is painted in code in src/fx/paint.js and src/fx/night.js (no third-party assets).

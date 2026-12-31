@@ -2,14 +2,14 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import CookieBanner from "./components/CookieBanner";
 import {
   Archive, Cake, Palette, Footprints, Mail, Megaphone, CalendarCheck, Coins, Gamepad2, Gauge, Gift, Home as HomeIcon, LayoutDashboard, MonitorPlay, Package, PartyPopper, Plus, Radar,
-  MessageSquareHeart, Radio, ScanLine, ScrollText, ShieldAlert, ShieldCheck, Sparkles, Ticket, Trophy, User, UserRound, Users, UtensilsCrossed, Wallet,
+  MessageSquareHeart, Radio, ScanLine, ScrollText, ShieldAlert, ShieldCheck, Sparkles, Ticket, Trophy, User, UserRound, Users, UtensilsCrossed, Wallet, WifiOff,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import PublicLayout, { Ambient } from "./components/Layout";
 import { BrandLoader, TopProgress } from "./components/Loader";
 import { useAuth, useSite } from "./lib/context";
-import { installPrefetch, lazyMin, registerRoutes } from "./lib/lazy";
+import { installPrefetch, lazyMin, prefetch, registerRoutes } from "./lib/lazy";
 import Home from "./pages/public/Home";
 import NotFound from "./pages/public/NotFound";
 import ServerDown from "./pages/public/ServerDown";
@@ -22,6 +22,7 @@ const infoPages = () => import("./pages/public/InfoPages");
 const menuPages = () => import("./pages/public/MenuReviews");
 const feedbackPage = () => import("./pages/public/Feedback");
 const confirmPages = () => import("./pages/public/Confirmations");
+const bookPage = () => import("./pages/public/BookPage");
 const dashShell = () => import("./components/DashShell");
 const Pub = {
   LoginPage: lazyMin(authPages, "LoginPage"), SignupPage: lazyMin(authPages, "SignupPage"), ForgotPage: lazyMin(authPages, "ForgotPage"),
@@ -31,7 +32,7 @@ const Pub = {
   ContactPage: lazyMin(infoPages, "ContactPage"), FaqPage: lazyMin(infoPages, "FaqPage"), PrivacyPage: lazyMin(infoPages, "PrivacyPage"),
   RulesPage: lazyMin(infoPages, "RulesPage"), TermsPage: lazyMin(infoPages, "TermsPage"),
   BookingConfirmedPage: lazyMin(confirmPages, "BookingConfirmedPage"), BookingRequestedPage: lazyMin(confirmPages, "BookingRequestedPage"), WelcomePage: lazyMin(confirmPages, "WelcomePage"),
-  PosterPage: lazyMin(() => import("./pages/public/PosterPage")),
+  PosterPage: lazyMin(() => import("./pages/public/PosterPage")), BookPage: lazyMin(bookPage),
 };
 const DashShell = lazyMin(dashShell);
 // Decorations and staff-only banners: loaded after the page, never block it.
@@ -76,7 +77,7 @@ registerRoutes([
   ["/games", catalogPages], ["/events", catalogPages], ["/combos", catalogPages], ["/spaces", catalogPages], ["/happy-hours", catalogPages],
   ["/menu", menuPages], ["/reviews", menuPages], ["/feedback", feedbackPage], ["/live", livePage],
   ...["/about", "/contact", "/faq", "/rules", "/terms", "/privacy", "/cancellation-policy", "/arcade"].map((p) => [p, infoPages]),
-  ["/welcome", confirmPages], ["/booking", confirmPages],
+  ["/welcome", confirmPages], ["/booking", confirmPages], ["/book", bookPage],
   ["/dashboard", [dashShell, userPages]],
   ["/admin", [dashShell, adminCore]], ["/admin/bookings", [dashShell, adminCore]], ["/admin/scanner", [dashShell, adminCore]],
   ...["/admin/games", "/admin/screens", "/admin/events", "/admin/combos", "/admin/happy-hours", "/admin/menu", "/admin/customers", "/admin/staff"].map((p) => [p, [dashShell, adminCrud]]),
@@ -85,6 +86,7 @@ registerRoutes([
   ["/admin/firewall", [dashShell, adminSecurity]], ["/admin/notifications", [dashShell, notifyPage]], ["/admin/mail", [dashShell, mailPage]],
   ["/admin/profile", [dashShell, userPages]],
 ]);
+prefetch(window.location.pathname); // the page being opened: its code comes in while React starts, not after that
 installPrefetch();
 const L = (_loader, name) => { const C = P[name]; return <Suspense fallback={<PageLoader />}><C /></Suspense>; };
 
@@ -163,7 +165,7 @@ function AdminHome() {
 }
 
 export default function App() {
-  const { down, googleId } = useSite();
+  const { down, offline, googleId } = useSite();
   const loc = useLocation();
   if (down && !loc.pathname.startsWith("/arcade")) return <ServerDown />;
 
@@ -171,6 +173,7 @@ export default function App() {
     <Routes>
       <Route element={<PublicLayout />}>
         <Route index element={<Home />} />
+        <Route path="book" element={pg(Pub.BookPage)} />
         <Route path="games" element={pg(Pub.CatalogPage, { kind: "game" })} />
         <Route path="games/:id" element={pg(Pub.DetailPage, { kind: "game" })} />
         <Route path="events" element={pg(Pub.CatalogPage, { kind: "event" })} />
@@ -254,6 +257,7 @@ export default function App() {
     <>
       <Ambient />
       <TopProgress />
+      {offline && <p className="net-bar" role="status"><WifiOff size={15} aria-hidden="true" /> You're offline. We'll carry on when you're back.</p>}
       <Suspense fallback={null}>
         <EmailQuotaAlert />
         <SeasonLayer />

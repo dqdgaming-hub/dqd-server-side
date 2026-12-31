@@ -3,11 +3,12 @@ import {
   ArrowRight, Beef, CalendarDays, ChevronLeft, ChevronRight, Clock, Coffee, CupSoda, Drumstick, Flame, GlassWater, IceCreamCone,
   Leaf, Martini, MessageCircle, Milk, Popcorn, Sandwich, Star, Trophy, Users, UtensilsCrossed, Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CONTACT, whatsappLink } from "../lib/constants";
-import { clean, fmtDate, fmtTime, inr } from "../lib/format";
-import { ItemArt } from "./ui";
+import { clean, fmtDate, fmtTime, inr, plural } from "../lib/format";
+import { useOnScreen } from "../lib/view";
+import { ItemArt, Reveal } from "./ui";
 
 /* ───────────────────────── hero banners: image + title + description; actions fixed on the right ───────────────────────── */
 const BRAND_SLIDES = [
@@ -19,7 +20,7 @@ const BRAND_SLIDES = [
     text: "Recliners, big sound and just your group, for match nights, movies and surprise parties.", to: "/spaces", cta: "View the space" },
 ];
 
-export function HeroCarousel({ events = [], games = [], onWhatsApp, onBook, compact }) {
+export function HeroCarousel({ events = [], games = [], bookTo, compact }) {
   const slides = useMemo(() => [
     BRAND_SLIDES[0],
     ...events.slice(0, 4).map((e) => ({ kind: "event", item: e, eyebrow: "Live event", title: clean(e.title), text: clean(e.tagline || e.description), to: `/events/${e.id}` })),
@@ -28,50 +29,43 @@ export function HeroCarousel({ events = [], games = [], onWhatsApp, onBook, comp
     BRAND_SLIDES[2],
   ], [events, games]);
   const [i, setI] = useState(0);
-  const [dir, setDir] = useState(1);
-  const [paused, setPaused] = useState(false);
   const n = slides.length;
-  const go = useCallback((d) => { setDir(d); setI((x) => (x + d + n) % n); }, [n]);
-  const jump = (k) => { setDir(k > i ? 1 : -1); setI(k); };
+  const go = (d) => setI((x) => (x + d + n) % n);
   useEffect(() => { if (i >= n) setI(0); }, [n, i]);
-  useEffect(() => {
-    if (paused || n < 2) return;
-    const t = setTimeout(() => go(1), 6500);
-    return () => clearTimeout(t);
-  }, [i, paused, n, go]);
+  // The bar filling up under the picture is the clock: when it is full, the next slide comes. The CSS pauses it while the mouse
+  // is on the banner, while a button in it has the keyboard focus, and while the banner is off the screen.
+  const box = useOnScreen();
 
   const s = slides[Math.min(i, n - 1)];
   const it = s.item;
   const price = s.kind === "event" ? `${inr(it.price)} / player` : s.kind === "game" ? `${inr(it.default_rate)} / hr` : null;
   const upNext = [1, 2, 3].map((k) => (i + k) % n).filter((k, idx, arr) => k !== i && arr.indexOf(k) === idx);
-  const whatsapp = () => (it ? onWhatsApp?.(s.kind, it) : window.open(whatsappLink("Hi DQD Gaming Hub! I'd like to book a slot."), "_blank", "noopener"));
 
   return (
-    <section className={`hero-banner ${compact ? "compact" : ""}`} aria-roledescription="carousel" aria-label="Featured at DQD Gaming Hub"
-      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+    <section ref={box} className={`hero-banner ${compact ? "compact" : ""}`} aria-roledescription="carousel" aria-label="Featured at DQD Gaming Hub">
       {/* banner: picture + title + description */}
       <div className="hb-stage">
-        <AnimatePresence initial={false} custom={dir} mode="popLayout">
-          <motion.div key={`${s.to}-${i}`} className="hb-slide" custom={dir}
-            initial={{ opacity: 0, x: dir * 50 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: dir * -50 }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        {/* the new picture fades in over the old one, which only leaves once it is covered */}
+        <AnimatePresence initial={false}>
+          <motion.div key={`${s.to}-${i}`} className="hb-slide"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { delay: 0.4, duration: 0.15 } }} transition={{ duration: 0.45 }}
             drag="x" dragConstraints={{ left: 0, right: 0 }} dragElastic={0.16}
             onDragEnd={(_, info) => { if (info.offset.x < -60) go(1); else if (info.offset.x > 60) go(-1); }}>
-            <motion.div className="hb-media" initial={{ scale: 1.1 }} animate={{ scale: 1 }} transition={{ duration: 7, ease: "linear" }}>
+            <div className="hb-media">
               {s.kind === "brand"
                 ? <img src={s.image} alt={s.alt || ""} loading="eager" decoding="async" />
                 : <ItemArt item={it} ratio="auto" radius={0} kind={s.kind === "event" ? "event" : "game"} eager />}
-            </motion.div>
+            </div>
             <div className="hb-shade" />
             <div className="hb-body">
-              <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="row wrap" style={{ gap: 8 }}>
+              <div className="row wrap enter" style={{ gap: 8, "--at": 120 }}>
                 <span className="pill hb-pill strong">{s.kind === "event" ? <Trophy size={12} /> : s.kind === "game" ? <Zap size={12} /> : <Star size={12} />} {s.eyebrow}</span>
                 {s.kind === "event" && <span className="pill hb-pill"><CalendarDays size={12} /> {fmtDate(it.date)} · {fmtTime(it.start_time)}</span>}
-                {s.kind === "event" && it.seats_left > 0 && <span className="pill hb-pill"><Users size={12} /> {it.seats_left} seats left</span>}
+                {s.kind === "event" && it.seats_left > 0 && <span className="pill hb-pill"><Users size={12} /> {plural(it.seats_left, "seat")} left</span>}
                 {s.kind === "game" && <span className="pill hb-pill"><Users size={12} /> 1–{it.max_players} players</span>}
-              </motion.div>
-              <motion.h2 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="hb-title">{s.title}</motion.h2>
-              {s.text && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="hb-text">{s.text}</motion.p>}
+              </div>
+              <h2 className="hb-title enter" style={{ "--at": 200 }}>{s.title}</h2>
+              {s.text && <p className="hb-text enter" style={{ "--at": 280 }}>{s.text}</p>}
             </div>
           </motion.div>
         </AnimatePresence>
@@ -81,8 +75,8 @@ export function HeroCarousel({ events = [], games = [], onWhatsApp, onBook, comp
             <button className="hb-arrow right" onClick={() => go(1)} aria-label="Next banner"><ChevronRight size={22} /></button>
             <div className="hb-dots" role="tablist">
               {slides.map((x, k) => (
-                <button key={k} role="tab" aria-selected={k === i} aria-label={`Banner ${k + 1}: ${x.title}`} className={`hb-dot ${k === i ? "on" : ""}`} onClick={() => jump(k)}>
-                  {k === i && !paused && <motion.span className="hb-dot-fill" initial={{ width: 0 }} animate={{ width: "100%" }} transition={{ duration: 6.5, ease: "linear" }} />}
+                <button key={k} role="tab" aria-selected={k === i} aria-label={`Banner ${k + 1}: ${x.title}`} className={`hb-dot ${k === i ? "on" : ""}`} onClick={() => setI(k)}>
+                  {k === i && <span className="hb-dot-fill"><i onAnimationEnd={() => go(1)} /></span>}
                 </button>
               ))}
             </div>
@@ -92,21 +86,14 @@ export function HeroCarousel({ events = [], games = [], onWhatsApp, onBook, comp
 
       {/* fixed action panel on the right */}
       <aside className="hb-rail glass" aria-label="Actions for this banner">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="hb-rail-head">
-            <span className="hint">{s.kind === "brand" ? "DQD Gaming Hub" : s.kind === "event" ? "Event" : "Game"}</span>
-            <b className="hb-rail-title">{s.title}</b>
-            {price && <span className="hb-price">{price}</span>}
-          </motion.div>
-        </AnimatePresence>
+        <div key={i} className="hb-rail-head enter">
+          <span className="hint">{s.kind === "brand" ? "DQD Gaming Hub" : s.kind === "event" ? "Event" : "Game"}</span>
+          <b className="hb-rail-title">{s.title}</b>
+          {price && <span className="hb-price">{price}</span>}
+        </div>
         <div className="hb-actions">
-          {s.kind === "brand" ? (
-            <Link to={s.to} className="btn primary lg block">{s.cta} <ArrowRight size={17} /></Link>
-          ) : (
-            <button className="btn primary lg block" onClick={() => (onBook ? onBook(s.kind, it) : whatsapp())}>Book now <ArrowRight size={17} /></button>
-          )}
-          <button className="btn whatsapp lg block" onClick={whatsapp}><MessageCircle size={18} /> Book on WhatsApp</button>
-          {it && <Link to={s.to} className="btn lg block">Details</Link>}
+          <Link to={bookTo(it && s.kind, it)} className="btn primary lg block">Book now <ArrowRight size={17} /></Link>
+          <Link to={s.to} className="btn lg block">{s.cta || "Details"}</Link>
         </div>
         {!compact && upNext.length > 0 && (
           <div className="hb-next">
@@ -114,7 +101,7 @@ export function HeroCarousel({ events = [], games = [], onWhatsApp, onBook, comp
             {upNext.map((k) => {
               const x = slides[k];
               return (
-                <button key={k} className="hb-next-item" onClick={() => jump(k)}>
+                <button key={k} className="hb-next-item" onClick={() => setI(k)}>
                   <span className="hb-thumb">{x.kind === "brand" ? <img src={x.image} alt="" loading="lazy" /> : <ItemArt item={x.item} ratio="1/1" radius={10} kind={x.kind === "event" ? "event" : "game"} />}</span>
                   <span style={{ minWidth: 0, textAlign: "left" }}><b>{x.title}</b><small className="hint">{x.eyebrow}</small></span>
                 </button>
@@ -139,7 +126,7 @@ export function MenuCard({ m, i = 0 }) {
   const I = FOOD_ICON[m.category] || UtensilsCrossed;
   const hue = FOOD_HUE[m.category] ?? 160;
   return (
-    <motion.article initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: (i % 6) * 0.04 }} className="card menu-card">
+    <Reveal as="article" i={i % 4} className="card menu-card">
       <ItemArt item={m} kind="food" ratio="4/3" radius={14}>
         <span className="menu-cat" style={{ "--h": hue }}><I size={13} /> {m.category_label}</span>
         {m.popular && <span className="pill" style={{ position: "absolute", top: 8, right: 8, background: "var(--lime)", color: "var(--on-lime)", border: 0 }}><Flame size={11} /> Popular</span>}
@@ -158,7 +145,7 @@ export function MenuCard({ m, i = 0 }) {
           {m.spicy && <span className="pill danger" style={{ padding: "2px 8px" }}><Flame size={11} /> Spicy</span>}
         </div>
       </div>
-    </motion.article>
+    </Reveal>
   );
 }
 

@@ -10,6 +10,12 @@ import { installKeyboardAvoidance } from "./lib/keyboard";
 import { reportErrors } from "./lib/visitor";
 import "./styles/app.css";
 
+document.querySelectorAll("link[data-fonts]").forEach((l) => { l.media = "all"; }); // see index.html
+// "₹" lives in font files of its own. Fetched only at the first big price, they would arrive in the middle of scrolling
+// and have the whole page laid out again, so they come along as soon as the page is up.
+const rupee = () => [600, 700, 800].forEach((w) => document.fonts?.load(`${w} 1em "Barlow Condensed"`, "₹").catch(() => {}));
+if (document.readyState === "complete") rupee(); else window.addEventListener("load", rupee, { once: true });
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <BrowserRouter>

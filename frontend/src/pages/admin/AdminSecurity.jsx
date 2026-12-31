@@ -73,14 +73,14 @@ export function AdminFirewall() {
       </div>
       <Panel title="Rules" info="Block or always-allow an IP or a whole range. Automatic bans expire on their own.">
         {d.rules.length ? (
-          <div className="table-wrap"><table className="t">
-            <thead><tr><th>IP / range</th><th>Rule</th><th className="hide-sm">Reason</th><th className="hide-sm">Expires</th><th className="hide-sm">Added</th><th className="t-actions">Actions</th></tr></thead>
+          <div className="table-wrap stack-sm"><table className="t">
+            <thead><tr><th>IP / range</th><th>Rule</th><th>Reason</th><th>Expires</th><th className="hide-sm">Added</th><th className="t-actions">Actions</th></tr></thead>
             <tbody>{d.rules.map((r) => (
               <tr key={r.id} style={{ opacity: !r.active || r.expired ? 0.55 : 1 }}>
-                <td className="mono"><b>{r.ip}</b>{r.hits ? <div className="hint">{r.hits} blocked requests</div> : null}</td>
-                <td><span className={`pill ${r.action === "block" ? "danger" : "success"}`}>{r.action === "block" ? "Block" : "Allow"}</span>{r.source === "auto" && <span className="pill warn" style={{ marginLeft: 4 }}>auto</span>}</td>
-                <td className="hide-sm muted" style={{ maxWidth: 280 }}>{r.reason || "—"}</td>
-                <td className="hide-sm">{r.expires_at ? (r.expired ? "Expired" : fmtDateTime(r.expires_at)) : "Never"}</td>
+                <td className="t-main mono"><b>{r.ip}</b>{r.hits ? <div className="hint">{r.hits} blocked requests</div> : null}</td>
+                <td className="t-end"><span className={`pill ${r.action === "block" ? "danger" : "success"}`}>{r.action === "block" ? "Block" : "Allow"}</span>{r.source === "auto" && <span className="pill warn" style={{ marginLeft: 4 }}>auto</span>}</td>
+                <td data-l="Reason" className="muted" style={{ maxWidth: 280 }}>{r.reason || "—"}</td>
+                <td data-l="Expires">{r.expires_at ? (r.expired ? "Expired" : fmtDateTime(r.expires_at)) : "Never"}</td>
                 <td className="hide-sm"><span className="audit">{r.created_by_name || "—"}<small>{fmtDateTime(r.created_at)}</small></span></td>
                 <td className="t-actions"><div className="act-group">
                   <button className="btn sm" onClick={() => toggle(r)}>{r.active ? <Pause size={14} /> : <Play size={14} />}<span className="hide-sm">{r.active ? "Pause" : "Resume"}</span></button>

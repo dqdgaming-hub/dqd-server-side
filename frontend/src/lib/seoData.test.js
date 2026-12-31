@@ -6,7 +6,8 @@ import {
   breadcrumbLd, businessLd, canonicalUrl, clip, detailMeta, eventLd, faqItems, faqLd, fullTitle, itemListLd, ldDocument,
   PAGES, pageMeta, serviceLd, trailFor, websiteLd,
 } from "./seoData.js";
-import { fileFor, headFor, injectHead, redirectsFile, SEO_END, SEO_START, staticLd } from "./staticMeta.js";
+import { isShared } from "./shared.js";
+import { earlyFor, fileFor, filesFor, FIRST_ANSWERS, FIRST_CODE, FIRST_PICTURES, headFor, injectHead, redirectsFile, SEO_END, SEO_START, staticLd } from "./staticMeta.js";
 
 const SITE = { venue: "DQD Gaming Hub", phone: "+91 79471 05311", address: "Kadavanthra Jn, Opposite KR Bakers, Ernakulam, Kochi - 682020", open_hour: 15, close_hour: 3, max_hours: 6, max_days_ahead: 30, max_group: 10 };
 const OTHER_SITE = { ...SITE, phone: "+91 98765 43210", open_hour: 10, close_hour: 23, address: "12 MG Road, Ernakulam, Kochi 682016" };
@@ -238,6 +239,42 @@ test("each public page gets its own title, description, canonical and JSON-LD", 
   assert.ok(staticLd("/")["@graph"].some((n) => n["@type"] === "EntertainmentBusiness"));
   assert.ok(redirectsFile().includes("/games  /games.html  200"));
   assert.ok(!redirectsFile().includes("/  /index.html"));
+});
+
+test("a page's HTML names the answers it needs first: public pages, shared answers, the API it was built for", () => {
+  for (const [path, names] of Object.entries(FIRST_ANSWERS)) {
+    assert.ok(PAGES[path], path);
+    for (const name of names) assert.ok(isShared("get", `/${name}`), name);
+  }
+  const html = injectHead(SHELL, earlyFor("/games", "https://api.example.com/api/") + headFor("/games"));
+  const asked = [...html.matchAll(/<link rel="preload" as="fetch" crossorigin="anonymous" href="([^"]+)" \/>/g)].map((m) => m[1]);
+  assert.deepEqual(asked, ["catalog/game", "categories", "site"].map((n) => `https://api.example.com/api/${n}`));
+  assert.ok(!earlyFor("/faq", "/api").includes("home") && earlyFor("/faq", "/api").includes('href="/api/site"'));
+  assert.ok(!earlyFor("/", "").includes('as="fetch"')); // no address known: ask as usual, from the app
+});
+
+test("a page's HTML names its own code, without what the app shell already loads", () => {
+  const app = readFileSync(new URL("../App.jsx", import.meta.url), "utf8");
+  for (const [path, file] of Object.entries(FIRST_CODE)) {
+    assert.ok(PAGES[path], path);
+    assert.ok(app.includes(`import("./${file.slice(4, -4)}")`), `${file} is a lazy page in App.jsx`);
+  }
+  const manifest = {
+    "index.html": { file: "assets/index.js", imports: ["_react.js"] }, "_react.js": { file: "assets/react.js" },
+    "src/pages/public/BookPage.jsx": { file: "assets/BookPage.js", imports: ["index.html", "_react.js", "_parts.js"] }, "_parts.js": { file: "assets/parts.js", imports: ["_react.js", "_phone.js"] }, "_phone.js": { file: "assets/phone.js" },
+  };
+  assert.deepEqual(filesFor("/book", manifest), ["/assets/BookPage.js", "/assets/parts.js", "/assets/phone.js"]);
+  assert.deepEqual(filesFor("/", manifest), []);
+  assert.ok(earlyFor("/book", "/api", manifest).startsWith('<link rel="modulepreload" crossorigin href="/assets/BookPage.js" />'));
+});
+
+test("pictures fetched early exist and are really on that page", () => {
+  const home = readFileSync(new URL("../pages/public/Home.jsx", import.meta.url), "utf8");
+  for (const [src] of FIRST_PICTURES["/"]) {
+    assert.ok(home.includes(src), src);
+    assert.ok(readFileSync(new URL(`../../public${src}`, import.meta.url)).length > 1000, src);
+    assert.ok(earlyFor("/", "/api").includes(`as="image" href="${src}"`));
+  }
 });
 
 test("injectHead refuses a shell without the SEO markers", () => {

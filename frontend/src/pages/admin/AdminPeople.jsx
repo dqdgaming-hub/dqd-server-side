@@ -5,7 +5,7 @@ import { Stat } from "../../components/DashShell";
 import { Avatar, Button, Empty, Field, Modal, Segmented, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
-import { fmtDate, fmtDateTime, timeAgo } from "../../lib/format";
+import { fmtDate, fmtDateTime, plural, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Link } from "react-router-dom";
@@ -99,13 +99,13 @@ export function AdminBirthdays() {
         <Stat icon={Cake} label="Birthdays today" value={data.today.length} hint={data.today.length ? "Send them some love" : "No candles today"} />
         <Stat icon={CalendarHeart} label="Next 30 days" value={data.upcoming.filter((p) => p.days_to_go <= 30).length} hint={`${c.this_month} more this month`} i={1} />
         <Stat icon={Percent} label="Treats used" value={c.treats_used} hint={`${data.settings.percent}% off · ±${data.settings.window} days`} i={2} />
-        <Stat icon={UserX} label="Players without a birthday" value={c.players_without_dob} hint={`${c.players_with_dob} players have added one`} tone="warn" i={3} />
+        <Stat icon={UserX} label="Players without a birthday" value={c.players_without_dob} hint={`${plural(c.players_with_dob, "player has", "players have")} added one`} tone="warn" i={3} />
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))", alignItems: "start" }}>
         <Panel title={<><PartyPopper size={16} style={{ marginRight: 6 }} /> Celebrating today</>}>
           {data.today.length ? <div className="stack" style={{ gap: 8 }}>{data.today.map((p) => <PersonRow key={p.id} p={p} today canGift={canGift} onGift={setGift} />)}</div>
-            : <Empty icon="Cake" title="No birthdays today">The next one is {data.upcoming[0] ? `${data.upcoming[0].name} in ${data.upcoming[0].days_to_go} days` : "not on the calendar yet"}.</Empty>}
+            : <Empty icon="Cake" title="No birthdays today">The next one is {data.upcoming[0] ? `${data.upcoming[0].name} in ${plural(data.upcoming[0].days_to_go, "day")}` : "not on the calendar yet"}.</Empty>}
         </Panel>
         <Panel title="Player birthday treat" info="Players who added their date of birth get this discount automatically on one booking dated around their birthday each year. Set 0% to turn it off.">
           {form && (
@@ -242,25 +242,25 @@ export function AdminVisitors() {
           </Select>
         </div>
         {!data.results?.length ? <Empty icon="Footprints" title="No visitors match">Visits appear here as soon as someone opens the website.</Empty> : (
-          <div className="table-wrap">
+          <div className="table-wrap stack-sm">
             <table className="t vis-table">
               <thead><tr><th>Last seen</th><th>Visitor</th><th>IP address</th><th>Device</th><th>Pages</th><th>Last page</th><th>First seen</th></tr></thead>
               <tbody>
                 {data.results.map((v) => (
                   <Fragment key={v.id}>
                     <tr className="vis-row" onClick={() => setOpen(open === v.id ? null : v.id)} aria-expanded={open === v.id}>
-                      <td className="muted" style={{ whiteSpace: "nowrap" }}><span className={`vis-dot ${v.online ? "on" : ""}`} />{v.online ? "Online" : timeAgo(v.updated_at)}</td>
-                      <td>
+                      <td className="t-end muted" style={{ whiteSpace: "nowrap" }}><span className={`vis-dot ${v.online ? "on" : ""}`} />{v.online ? "Online" : timeAgo(v.updated_at)}</td>
+                      <td className="t-main">
                         <div className="vis-who">
                           <b>{v.user?.full_name || v.email || "Anonymous visitor"}</b>
                           {v.email ? <span className="hint">{v.user?.full_name && v.user.full_name !== v.email ? v.email : ""}{v.email_source && <span className="pill" style={{ marginLeft: v.user?.full_name && v.user.full_name !== v.email ? 6 : 0, padding: "0 7px", fontSize: 10.5 }}>{v.email_source === "account" ? <UserCheck size={10} /> : <Mail size={10} />} {SOURCE_LABEL[v.email_source]}</span>}</span> : <span className="hint">No email shared</span>}
                         </div>
                       </td>
-                      <td className="mono">{v.ip || "—"}</td>
-                      <td><span className="row" style={{ gap: 6 }}><DeviceIcon type={v.device_type} /> <span className="hint">{deviceText(v)}</span></span></td>
-                      <td className="mono">{v.page_views}<span className="hint"> · {v.visits} visit{v.visits === 1 ? "" : "s"}</span></td>
-                      <td className="muted" style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.last_path || "—"}</td>
-                      <td className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDate(v.created_at)}</td>
+                      <td data-l="IP address" className="mono">{v.ip || "—"}</td>
+                      <td data-l="Device"><span className="row" style={{ gap: 6 }}><DeviceIcon type={v.device_type} /> <span className="hint">{deviceText(v)}</span></span></td>
+                      <td data-l="Pages" className="mono">{v.page_views}<span className="hint"> · {v.visits} visit{v.visits === 1 ? "" : "s"}</span></td>
+                      <td data-l="Last page" className="muted" style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.last_path || "—"}</td>
+                      <td className="hide-sm muted" style={{ whiteSpace: "nowrap" }}>{fmtDate(v.created_at)}</td>
                     </tr>
                     {open === v.id && <tr className="vis-detail"><td colSpan={7}><VisitorDetail v={v} /></td></tr>}
                   </Fragment>

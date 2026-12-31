@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Cake, CalendarCheck, CalendarClock, CalendarDays, Camera, Check, Clock, Coins, Download, Eye, EyeOff, Gamepad2, Gift, KeyRound, Lock, Mail, Moon, Phone, PhoneCall, Plus, QrCode, Smile, Sparkles, Sun, Sunrise, Sunset, Ticket, Trophy, UserRound, Users, UtensilsCrossed, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import BookingFlow from "../../booking/BookingFlow";
+import { Link } from "react-router-dom";
+import QuickBook from "../../booking/QuickBook";
 import { MenuBoard } from "../../components/Showcase";
 import { playerLevel, Stat } from "../../components/DashShell";
 import { AVATARS, presetUrl } from "../../lib/avatars";
@@ -11,7 +11,8 @@ import { api, download } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
-import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL } from "../../lib/format";
+import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL, plural } from "../../lib/format";
+import { useHome } from "../../lib/home";
 import { useSeo } from "../../lib/seo";
 
 function useMyBookings(scope) {
@@ -188,9 +189,8 @@ function QuickTiles() {
 export function UserOverview() {
   const { user } = useAuth();
   const [up] = useMyBookings("upcoming");
-  const [home, setHome] = useState(null);
+  const home = useHome();
   useSeo({ title: "My dashboard", noindex: true });
-  useEffect(() => { api.get("/home").then((r) => setHome(r.data)).catch(() => {}); }, []);
   const live = home?.happy_hours?.find((h) => h.live_now);
   const { site } = useSite() || {};
   const claimMin = site?.loyalty_claim_min || 100;
@@ -217,7 +217,7 @@ export function UserOverview() {
             {home.events.slice(0, 3).map((e) => (
               <Link key={e.id} to={`/dashboard/book?kind=event&id=${e.id}`} className="card" style={{ padding: 10 }}>
                 <ItemArt item={e} icon="trophy" ratio="16/9" radius={14} />
-                <div style={{ padding: "10px 4px 2px" }}><b>{clean(e.title)}</b><div className="hint">{fmtDate(e.date)} · {fmtTime(e.start_time)} · {e.seats_left} seats left</div></div>
+                <div style={{ padding: "10px 4px 2px" }}><b>{clean(e.title)}</b><div className="hint">{fmtDate(e.date)} · {fmtTime(e.start_time)} · {plural(e.seats_left, "seat")} left</div></div>
               </Link>
             ))}
           </div>
@@ -235,21 +235,8 @@ export function UserOverview() {
 }
 
 export function UserBook() {
-  const [params] = useSearchParams();
-  const [item, setItem] = useState(undefined);
-  const kind = params.get("kind") || "game";
-  const id = params.get("id");
   useSeo({ title: "Book a session", noindex: true });
-  useEffect(() => {
-    if (!id) { setItem(null); return; }
-    api.get(`/catalog/${kind}/${id}`).then((r) => setItem(r.data)).catch(() => setItem(null));
-  }, [kind, id]);
-  if (item === undefined) return <Skeleton h={300} />;
-  return (
-    <div className="card" style={{ padding: "6px clamp(14px, 3vw, 28px) 24px" }}>
-      <BookingFlow key={`${kind}-${id}`} mode="member" kind={kind} item={item} />
-    </div>
-  );
+  return <QuickBook member home="/dashboard" />;
 }
 
 export function UserBookings() {
@@ -290,13 +277,13 @@ export function UserLoyalty() {
   return (
     <div className="stack" style={{ gap: 16, maxWidth: 820 }}>
       <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="card" style={{ padding: 26, background: "var(--lime-soft)" }}>
-        <div className="row between wrap">
-          <div>
+        <div className="row between">
+          <div style={{ minWidth: 0 }}>
             <div className="eyebrow">Your balance</div>
             <div style={{ fontFamily: "var(--display)", fontSize: 54, fontWeight: 800 }} className="gradient-text">{data?.balance ?? "…"}</div>
             <p className="text-2">Earn points on every game and combo you book. Once you have {data?.claim_min || 100}, tick “Claim my points” when booking — {data?.claim_min || 100} points = {inr((data?.claim_min || 100) * Number(data?.point_value || 1))} off.</p>
           </div>
-          <motion.span animate={{ rotate: [0, 12, -12, 0] }} transition={{ duration: 3, repeat: Infinity }}><Gift size={64} style={{ color: "var(--lime)" }} /></motion.span>
+          <Gift size={64} className="loop-wobble" style={{ color: "var(--lime)" }} aria-hidden="true" />
         </div>
       </motion.div>
       {data && <PointsProgress points={data.balance} min={data.claim_min || 100} />}

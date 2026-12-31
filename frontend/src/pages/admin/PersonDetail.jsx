@@ -20,13 +20,13 @@ function Info({ label, value }) {
 function LogTable({ rows, empty }) {
   if (!rows?.length) return <Empty icon="Activity" title={empty} />;
   return (
-    <div className="table-wrap"><table className="t">
-      <thead><tr><th>When</th><th>Action</th><th className="hide-sm">Details</th><th className="hide-sm">By</th><th className="hide-sm">IP</th></tr></thead>
+    <div className="table-wrap stack-sm"><table className="t">
+      <thead><tr><th>When</th><th>Action</th><th>Details</th><th className="hide-sm">By</th><th className="hide-sm">IP</th></tr></thead>
       <tbody>{rows.map((a) => (
         <tr key={a.id}>
-          <td className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(a.created_at)}</td>
-          <td><span className={`dot ${a.level === "warning" ? "warn" : a.level === "error" ? "err" : ""}`} style={{ marginRight: 6, color: a.level === "warning" ? "var(--warn)" : a.level === "error" ? "var(--danger)" : "var(--success)" }} />{ACTION_TEXT(a.action)}<div className="hint">{a.category}</div></td>
-          <td className="hide-sm muted" style={{ maxWidth: 280 }}>{[a.target, ...Object.entries(a.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)].filter(Boolean).join(" · ")}</td>
+          <td data-l="When" className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(a.created_at)}</td>
+          <td className="t-main"><span className={`dot ${a.level === "warning" ? "warn" : a.level === "error" ? "err" : ""}`} style={{ marginRight: 6, color: a.level === "warning" ? "var(--warn)" : a.level === "error" ? "var(--danger)" : "var(--success)" }} />{ACTION_TEXT(a.action)}<div className="hint">{a.category}</div></td>
+          <td data-l="Details" className="muted" style={{ maxWidth: 280 }}>{[a.target, ...Object.entries(a.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)].filter(Boolean).join(" · ")}</td>
           <td className="hide-sm">{a.actor}</td>
           <td className="hide-sm mono muted">{a.ip || "—"}</td>
         </tr>
@@ -100,12 +100,12 @@ export default function PersonDetail({ id, onClose }) {
           )}
 
           {tab === "bookings" && (d.bookings.length ? (
-            <div className="table-wrap"><table className="t">
-              <thead><tr><th>Code</th><th>Item</th><th className="hide-sm">When</th><th className="hide-sm">Players</th><th>Total</th><th>Status</th></tr></thead>
+            <div className="table-wrap stack-sm"><table className="t">
+              <thead><tr><th>Code</th><th>Item</th><th>When</th><th className="hide-sm">Players</th><th>Total</th><th>Status</th></tr></thead>
               <tbody>{d.bookings.map((b) => (
                 <tr key={b.code} className="click" onClick={() => window.open(`/admin/bookings?focus=${b.code}`, "_self")}>
-                  <td className="mono">{b.code}</td><td>{b.item}<div className="hint">{KIND_LABEL[b.kind]}{b.source === "admin" ? " · by staff" : ""}</div></td>
-                  <td className="hide-sm">{fmtDateTime(b.start_at)}</td><td className="hide-sm">{b.players}</td><td className="mono">{inr(b.total)}</td><td><StatusPill status={b.status} /></td>
+                  <td data-l="Code" className="mono">{b.code}</td><td className="t-main">{b.item}<div className="hint">{KIND_LABEL[b.kind]}{b.source === "admin" ? " · by staff" : ""}</div></td>
+                  <td data-l="When">{fmtDateTime(b.start_at)}</td><td className="hide-sm">{b.players}</td><td data-l="Total" className="mono">{inr(b.total)}</td><td className="t-end"><StatusPill status={b.status} /></td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -121,13 +121,13 @@ export default function PersonDetail({ id, onClose }) {
           {tab === "sessions" && (
             <div className="stack" style={{ gap: 14 }}>
               {d.sessions.length ? (
-                <div className="table-wrap"><table className="t">
-                  <thead><tr><th>Device</th><th>Signed in</th><th className="hide-sm">Last active</th><th className="hide-sm">IP</th><th>Status</th></tr></thead>
+                <div className="table-wrap stack-sm"><table className="t">
+                  <thead><tr><th>Device</th><th>Signed in</th><th>Last active</th><th>IP</th><th>Status</th></tr></thead>
                   <tbody>{d.sessions.map((x) => (
                     <tr key={x.id}>
-                      <td><span className="row" style={{ gap: 8 }}><DeviceIcon type={x.device_type} />{deviceText(x)}</span><div className="hint">{x.method}</div></td>
-                      <td>{fmtDateTime(x.signed_in_at)}</td><td className="hide-sm">{timeAgo(x.last_seen_at)}</td><td className="hide-sm mono">{x.ip || "—"}</td>
-                      <td>{x.online ? <span className="pill success">Online</span> : x.ended_at ? <span className="pill">Signed out</span> : <span className="pill">Idle</span>}</td>
+                      <td className="t-main"><span className="row" style={{ gap: 8 }}><DeviceIcon type={x.device_type} />{deviceText(x)}</span><div className="hint">{x.method}</div></td>
+                      <td data-l="Signed in">{fmtDateTime(x.signed_in_at)}</td><td data-l="Last active">{timeAgo(x.last_seen_at)}</td><td data-l="IP" className="mono">{x.ip || "—"}</td>
+                      <td className="t-end">{x.online ? <span className="pill success">Online</span> : x.ended_at ? <span className="pill">Signed out</span> : <span className="pill">Idle</span>}</td>
                     </tr>
                   ))}</tbody>
                 </table></div>

@@ -1,88 +1,51 @@
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
-import { Check, CalendarDays, Clapperboard, Clock, MessageCircle, Package, Share2, Sofa, Trophy, Users, Zap } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Check, CalendarDays, Clapperboard, Clock, Package, Share2, Sofa, Trophy, Users, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { bookPath } from "../lib/booking";
 import { BOOKING_MAX_PLAYERS, THEATRE } from "../lib/constants";
 import { useAuth } from "../lib/context";
-import { lazyMin } from "../lib/lazy";
-import { clean, DAYS, fmtDate, fmtMinutes, fmtTime, inr } from "../lib/format";
-import { trackItemView } from "../lib/visitor";
+import { clean, DAYS, fmtDate, fmtMinutes, fmtTime, inr, plural } from "../lib/format";
+import { useSeen } from "../lib/view";
 import ShareSheet from "./ShareSheet";
-import { WhatsApp } from "./Social";
-import { useWhatsAppBooking } from "./WhatsAppBook";
-import { Info, ItemArt, Modal, Skeleton } from "./ui";
+import { Info, ItemArt, Reveal } from "./ui";
 
-// The booking wizard loads only when someone opens it, keeping the landing page light.
-const loadBookingFlow = () => import("../booking/BookingFlow");
-const BookingFlow = lazyMin(loadBookingFlow);
-
-/* ───────── booking + share launcher used by every card ───────── */
+/* ───────── booking link + share sheet used by every card ───────── */
 export function useBooker() {
   const { user } = useAuth();
-  const nav = useNavigate();
-  const [book, setBook] = useState(null);
   const [share, setShare] = useState(null);
-  const wa = useWhatsAppBooking();
-  const open = (kind, item, { guest } = {}) => {
-    trackItemView(kind, item?.id); // admin view counts: games and events only, after cookie consent only
-    if (kind === "space") { wa.open(kind, item); return; }
-    if (user?.role === "user" && !guest) nav(`/dashboard/book?kind=${kind}&id=${item.id}`);
-    else { loadBookingFlow(); setBook({ kind, item }); }
+  return {
+    to: (kind, item) => bookPath(user, kind, item?.id), // every "Book" button is a link into the one booking page
+    share: (kind, item) => setShare({ kind, item }),
+    el: <ShareSheet open={!!share} onClose={() => setShare(null)} kind={share?.kind} item={share?.item} />,
   };
-  const el = (
-    <>
-      <Modal open={!!book} onClose={() => setBook(null)} wide title={book ? `Book ${clean(book.item.title || book.item.name)}` : ""}
-        subtitle={user ? "Booking as guest — sign in on a player account for e-tickets." : "No sign-in needed — we'll confirm on WhatsApp."} icon={<MessageCircle size={18} />}>
-        {book && <Suspense fallback={<div className="stack" style={{ gap: 12 }}><Skeleton h={44} r={14} /><Skeleton h={220} r={18} /></div>}><BookingFlow mode="guest" kind={book.kind} item={book.item} /></Suspense>}
-        {!user && (
-          <div className="card" style={{ marginTop: 16, padding: 14, background: "var(--ice-soft)", border: "1px solid transparent" }}>
-            <b>Want instant e-tickets & loyalty points?</b>{" "}
-            <Link to="/signup" style={{ color: "var(--ice)", fontWeight: 700 }}>Create a free account</Link> or <Link to="/login" style={{ color: "var(--ice)", fontWeight: 700 }}>sign in</Link>.
-          </div>
-        )}
-      </Modal>
-      <ShareSheet open={!!share} onClose={() => setShare(null)} kind={share?.kind} item={share?.item} />
-      {wa.el}
-    </>
-  );
-  return { open, share: (kind, item) => setShare({ kind, item }), whatsapp: wa.open, el };
 }
 
-/* ───────── tilt wrapper for a tactile, premium feel ───────── */
-export function Tilt({ children, max = 8, style, className }) {
-  const x = useMotionValue(0.5);
-  const y = useMotionValue(0.5);
-  const rx = useSpring(useTransform(y, [0, 1], [max, -max]), { stiffness: 200, damping: 18 });
-  const ry = useSpring(useTransform(x, [0, 1], [-max, max]), { stiffness: 200, damping: 18 });
-  return (
-    <motion.div className={className} style={{ ...style, rotateX: rx, rotateY: ry, transformPerspective: 900 }}
-      onPointerMove={(e) => { if (e.pointerType !== "mouse") return; const r = e.currentTarget.getBoundingClientRect(); x.set((e.clientX - r.left) / r.width); y.set((e.clientY - r.top) / r.height); }}
-      onPointerLeave={() => { x.set(0.5); y.set(0.5); }}>
-      {children}
-    </motion.div>
-  );
+/* ───────── a card that leans a little towards the mouse (nothing at all on touch screens) ───────── */
+export function Tilt({ children, max = 7, style, className = "" }) {
+  const lean = (e) => {
+    if (e.pointerType !== "mouse" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const el = e.currentTarget, r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transform = `perspective(900px) rotateX(${(-2 * max * y).toFixed(2)}deg) rotateY(${(2 * max * x).toFixed(2)}deg)`;
+  };
+  return <div className={`tilt ${className}`} style={style} onPointerMove={lean} onPointerLeave={(e) => { e.currentTarget.style.transform = ""; }}>{children}</div>;
 }
 
-/** Book (online, or as a guest), WhatsApp booking and share — on every game / combo card. */
-function CardActions({ kind, item, booker, primary = "Book now" }) {
-  const { user } = useAuth();
+/** Book and share, on every card. */
+export function CardActions({ kind, item, booker, primary = "Book now" }) {
   const name = clean(item.title || item.name);
+  const full = kind === "event" && item.seats_left <= 0;
   return (
     <div className="card-actions">
-      {user?.role === "user" ? (
-        <button className="btn primary sm" onClick={() => booker.open(kind, item)}>{primary}</button>
-      ) : (
-        <button className="btn primary sm" onClick={() => booker.open(kind, item, { guest: true })} title="No sign-in needed">{primary}</button>
-      )}
-      <button className="btn whatsapp sm" onClick={() => booker.whatsapp(kind, item)} aria-label={`Book ${name} on WhatsApp`} title="Book on WhatsApp"><span className="wa-ic"><WhatsApp /></span> WhatsApp</button>
-      <button className="btn icon sm" onClick={() => booker.share(kind, item)} aria-label={`Share ${name}`}><Share2 size={15} /></button>
+      {full ? <button className="btn" disabled>Sold out</button> : <Link className="btn primary" to={booker.to(kind, item)} aria-label={`${primary}: ${name}`}>{primary}</Link>}
+      <button className="btn icon" onClick={() => booker.share(kind, item)} aria-label={`Share ${name}`}><Share2 size={16} /></button>
     </div>
   );
 }
 
 export function GameCard({ g, booker, i = 0 }) {
   return (
-    <motion.article initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ delay: (i % 4) * 0.06, duration: 0.5 }}>
+    <Reveal as="article" i={i % 4}>
       <Tilt className="card" style={{ padding: 10, display: "flex", flexDirection: "column", height: "100%" }}>
         <Link to={`/games/${g.id}`} aria-label={clean(g.title)}>
           <ItemArt item={g}>
@@ -108,7 +71,7 @@ export function GameCard({ g, booker, i = 0 }) {
           <CardActions kind="game" item={g} booker={booker} />
         </div>
       </Tilt>
-    </motion.article>
+    </Reveal>
   );
 }
 
@@ -116,22 +79,33 @@ function useCountdown(target) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const diff = Math.max(0, new Date(target).getTime() - now);
-  return { d: Math.floor(diff / 864e5), h: Math.floor((diff / 36e5) % 24), m: Math.floor((diff / 6e4) % 60), s: Math.floor((diff / 1e3) % 60), live: diff === 0 };
+  return { d: Math.floor(diff / 864e5), h: Math.floor((diff / 36e5) % 24), m: Math.floor((diff / 6e4) % 60), s: Math.floor((diff / 1e3) % 60) };
+}
+
+/** Its own component, so a passing second redraws four numbers and not the whole card. */
+function Countdown({ to }) {
+  const cd = useCountdown(to);
+  return (
+    <div className="row" style={{ gap: 8 }} aria-label="Starts in">
+      {[["d", "days"], ["h", "hrs"], ["m", "min"], ["s", "sec"]].map(([k, l]) => (
+        <div key={k} className="cd-box"><b key={cd[k]}>{String(cd[k]).padStart(2, "0")}</b><span>{l}</span></div>
+      ))}
+    </div>
+  );
 }
 
 /** Events get the special treatment: ticket shape, animated border, live countdown, seat meter. */
 export function EventCard({ e, booker, big }) {
-  const cd = useCountdown(`${e.date}T${e.start_time}`);
   const pct = e.capacity ? Math.round(((e.capacity - e.seats_left) / e.capacity) * 100) : 0;
   return (
-    <motion.article initial={{ opacity: 0, y: 30, scale: 0.98 }} whileInView={{ opacity: 1, y: 0, scale: 1 }} viewport={{ once: true }} transition={{ duration: 0.6 }} className="event-card" style={{ gridColumn: big ? "1 / -1" : undefined }}>
+    <Reveal as="article" className="event-card" style={{ gridColumn: big ? "1 / -1" : undefined }}>
       <div className="event-inner" style={{ display: "grid", gridTemplateColumns: big ? "minmax(0,1.15fr) minmax(0,1fr)" : "1fr", gap: 0 }}>
         <Link to={`/events/${e.id}`} style={{ position: "relative" }}>
           <ItemArt item={e} icon="trophy" ratio={big ? "16/11" : "16/9"} radius={0}>
             <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, transparent 40%, rgb(var(--scrim) / .85))" }} />
             <div style={{ position: "absolute", left: 16, bottom: 14, right: 16, color: "#fff" }} className="row between">
               <span className="pill" style={{ background: "rgba(255,255,255,.14)", color: "#fff", border: 0 }}><Trophy size={12} /> {e.prize || "Live event"}</span>
-              <span className="pill" style={{ background: "var(--lime)", color: "var(--on-lime)", border: 0 }}>{e.seats_left > 0 ? `${e.seats_left} seats left` : "Sold out"}</span>
+              <span className="pill" style={{ background: "var(--lime)", color: "var(--on-lime)", border: 0 }}>{e.seats_left > 0 ? `${plural(e.seats_left, "seat")} left` : "Sold out"}</span>
             </div>
           </ItemArt>
         </Link>
@@ -152,16 +126,10 @@ export function EventCard({ e, booker, big }) {
             <span><Clock size={14} style={{ verticalAlign: -2 }} /> {fmtTime(e.start_time)} – {fmtTime(e.end_time)}</span>
             <span><CalendarDays size={14} style={{ verticalAlign: -2 }} /> {fmtDate(e.date, { weekday: "long", day: "numeric", month: "long" })}</span>
           </div>
-          <div className="row" style={{ gap: 8 }} aria-label="Starts in">
-            {[["d", "days"], ["h", "hrs"], ["m", "min"], ["s", "sec"]].map(([k, l]) => (
-              <div key={k} className="cd-box"><motion.b key={cd[k]} initial={{ y: -8, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>{String(cd[k]).padStart(2, "0")}</motion.b><span>{l}</span></div>
-            ))}
-          </div>
+          <Countdown to={`${e.date}T${e.start_time}`} />
           <div style={{ margin: "16px 0 4px" }}>
             <div className="row between hint" style={{ marginBottom: 6 }}><span>{pct}% booked</span><span>{inr(e.price)} / player</span></div>
-            <div style={{ height: 8, borderRadius: 99, background: "var(--surface-3)", overflow: "hidden" }}>
-              <motion.div initial={{ width: 0 }} whileInView={{ width: `${pct}%` }} viewport={{ once: true }} transition={{ duration: 1.2, ease: "easeOut" }} style={{ height: "100%", borderRadius: 99, background: "var(--ice)" }} />
-            </div>
+            <div className="seat-meter"><i style={{ width: `${pct}%` }} /></div>
           </div>
           <CardActions kind="event" item={e} booker={booker} primary="Grab a seat" />
         </div>
@@ -175,14 +143,14 @@ export function EventCard({ e, booker, big }) {
         .cd-box b{display:block;font-family:var(--display);font-size:22px}.cd-box span{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
         @media (max-width:760px){.event-inner{grid-template-columns:1fr !important}}
       `}</style>
-    </motion.article>
+    </Reveal>
   );
 }
 
 export function ComboCard({ c, booker, i = 0 }) {
   const save = c.original_price ? Math.round((1 - c.price / c.original_price) * 100) : 0;
   return (
-    <motion.article initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}>
+    <Reveal as="article" i={i % 4}>
       <Tilt className="card" style={{ padding: 20, height: "100%", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
         <div aria-hidden="true" style={{ position: "absolute", right: -40, top: -40, width: 160, height: 160, borderRadius: "50%", background: "radial-gradient(circle, var(--mint-soft), transparent 70%)" }} />
         <div className="row between">
@@ -202,13 +170,13 @@ export function ComboCard({ c, booker, i = 0 }) {
         </div>
         <CardActions kind="combo" item={c} booker={booker} primary="Book this pack" />
       </Tilt>
-    </motion.article>
+    </Reveal>
   );
 }
 
 export function SpaceCard({ s, booker, i = 0 }) {
   return (
-    <motion.article initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}>
+    <Reveal as="article" i={i % 4}>
       <div className="card" style={{ padding: 10, display: "grid", gridTemplateColumns: "minmax(0,1fr)", height: "100%" }}>
         <Link to={`/spaces/${s.id}`}>
           <ItemArt item={s} icon="clapperboard" ratio="16/9">
@@ -226,20 +194,10 @@ export function SpaceCard({ s, booker, i = 0 }) {
             <span className="pill"><Sofa size={12} /> {s.capacity} seats</span>
             {(s.amenities || []).slice(0, 4).map((a) => <span key={a} className="pill ice">{a}</span>)}
           </div>
-          <SpaceActions s={s} booker={booker} />
+          <CardActions kind="space" item={s} booker={booker} primary="Book the room" />
         </div>
       </div>
-    </motion.article>
-  );
-}
-
-/** Streaming space is booked on WhatsApp only. */
-export function SpaceActions({ s, booker }) {
-  return (
-    <div className="row" style={{ gap: 8, marginTop: "auto", paddingTop: 12 }}>
-      <button className="btn whatsapp sm" style={{ flex: 1 }} onClick={() => booker.whatsapp("space", s)}><MessageCircle size={14} /> Book on WhatsApp</button>
-      <button className="btn icon sm" onClick={() => booker.share("space", s)} aria-label={`Share ${clean(s.name)}`}><Share2 size={15} /></button>
-    </div>
+    </Reveal>
   );
 }
 
@@ -264,15 +222,15 @@ export function HappyHourTimeline({ items, open = 10, close = 23 }) {
   };
   const now = new Date();
   const nowPct = toPct(`${now.getHours()}:${now.getMinutes()}`);
+  const box = useSeen("0px 0px -40px 0px");
   return (
-    <div>
+    <div className="hh-line" ref={box}>
       <div style={{ position: "relative", height: 56, borderRadius: 18, background: "var(--surface-2)", border: "1px solid var(--line)", overflow: "hidden" }}>
         {items.map((h, i) => (
-          <motion.div key={h.id} initial={{ scaleX: 0 }} whileInView={{ scaleX: 1 }} viewport={{ once: true }} transition={{ delay: i * 0.15, duration: 0.8 }}
-            title={`${h.title}: ${h.discount_percent}% off`}
-            style={{ position: "absolute", top: 8 + (i % 2) * 20, height: 18, left: `${toPct(h.start_time)}%`, width: `${toPct(h.end_time) - toPct(h.start_time)}%`, transformOrigin: "left", borderRadius: 99, background: h.live_now ? "var(--mint)" : "var(--ice)", opacity: 0.9, display: "flex", alignItems: "center", paddingLeft: 8, fontSize: 11, fontWeight: 800, color: h.live_now ? "var(--on-secondary)" : "var(--on-accent)", whiteSpace: "nowrap", overflow: "hidden" }}>
-            -{h.discount_percent}% {h.title}
-          </motion.div>
+          <div key={h.id} className="hh-bar" title={`${h.title}: ${h.discount_percent}% off`}
+            style={{ "--i": i, position: "absolute", top: 8 + (i % 2) * 20, height: 18, left: `${toPct(h.start_time)}%`, width: `${toPct(h.end_time) - toPct(h.start_time)}%`, borderRadius: 99, background: h.live_now ? "var(--mint)" : "var(--ice)", opacity: 0.9, display: "flex", alignItems: "center", paddingLeft: 8, fontSize: 11, fontWeight: 800, color: h.live_now ? "var(--on-secondary)" : "var(--on-accent)", whiteSpace: "nowrap", overflow: "hidden" }}>
+            <b>-{h.discount_percent}%</b><span>{h.title}</span>
+          </div>
         ))}
         {nowPct > 0 && nowPct < 100 && (
           <div style={{ position: "absolute", top: 0, bottom: 0, left: `${nowPct}%`, width: 2, background: "var(--danger)" }}>

@@ -8,7 +8,7 @@ import { allowedActions, fmtDuration, isService, MAX_GROUP, MODE_LABEL, overallT
 import { useLive } from "../../live/useLive";
 import { api } from "../../lib/api";
 import { useToast } from "../../lib/context";
-import { fmtDateTime } from "../../lib/format";
+import { fmtDateTime, plural } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { Panel } from "./AdminCore";
 
@@ -122,7 +122,7 @@ function StationControl({ s, now, onAction }) {
         <span className="lv-chip" style={{ "--st": st.color, margin: 0 }}><i />{statusLabel(s).toUpperCase()}</span>
       </div>
       <div className="lc-facts">
-        {!svc && <span><b>{s.status === "occupied" ? s.players : 0}</b> players · {s.capacity} seats</span>}
+        {!svc && <span><b>{s.status === "occupied" ? s.players : 0}</b> {s.status === "occupied" && s.players === 1 ? "player" : "players"} · {plural(s.capacity, "seat")}</span>}
         {s.status === "occupied" && !svc && <span><Clock3 size={13} /> {secs ? fmtDuration(secs) : "just started"}</span>}
         {(s.modes || []).length > 1 && <span><Gamepad2 size={13} /> {MODE_LABEL[s.mode] || "—"}</span>}
         {s.activity && <span className="lc-act">{s.activity}</span>}
@@ -200,16 +200,16 @@ export function AdminLive() {
         </Select>
       }>
         {data.history.length ? (
-          <div className="table-wrap"><table className="t">
+          <div className="table-wrap stack-sm"><table className="t">
             <thead><tr><th>When</th><th>Station</th><th>Change</th><th>Status</th><th>By</th><th>Details</th></tr></thead>
             <tbody>{data.history.map((h) => (
               <tr key={h.id}>
-                <td className="muted">{fmtDateTime(h.created_at)}</td>
-                <td><b>{h.station_name}</b><div className="hint">{h.station}</div></td>
-                <td>{EVENT_LABEL[h.event] || h.event}</td>
-                <td><span style={{ color: STATUS[h.from_status]?.color }}>{h.from_status}</span> → <span style={{ color: STATUS[h.to_status]?.color }}>{h.to_status}</span></td>
-                <td>{h.actor}</td>
-                <td className="muted">{[h.duration_seconds != null ? `Played ${fmtDuration(h.duration_seconds)}` : "", h.data?.players ? `${h.data.players} players` : "", h.data?.activity || ""].filter(Boolean).join(" · ") || "—"}</td>
+                <td data-l="When" className="muted">{fmtDateTime(h.created_at)}</td>
+                <td className="t-main"><b>{h.station_name}</b><div className="hint">{h.station}</div></td>
+                <td data-l="Change">{EVENT_LABEL[h.event] || h.event}</td>
+                <td data-l="Status"><span style={{ color: STATUS[h.from_status]?.color }}>{h.from_status}</span> → <span style={{ color: STATUS[h.to_status]?.color }}>{h.to_status}</span></td>
+                <td data-l="By">{h.actor}</td>
+                <td data-l="Details" className="muted">{[h.duration_seconds != null ? `Played ${fmtDuration(h.duration_seconds)}` : "", h.data?.players ? plural(h.data.players, "player") : "", h.data?.activity || ""].filter(Boolean).join(" · ") || "—"}</td>
               </tr>
             ))}</tbody>
           </table></div>

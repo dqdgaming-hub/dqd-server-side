@@ -1,12 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Check, Gamepad2, LayoutGrid, Package, Search, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clapperboard, Gamepad2, LayoutGrid, Package, Search, Trophy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ItemArt, LucideIcon } from "../components/ui";
 import { clean, fmtDate, inr } from "../lib/format";
 
 /**
  * One-question-at-a-time layout for the staff "New booking" modal: each step fits the modal without scrolling,
- * and choosing an option moves straight on to the next step. BookingFlow owns all booking state; this only
+ * and choosing an option moves straight on to the next step. StaffBooking owns all booking state; this only
  * decides which step is showing and renders the pickers for type → category → item.
  *
  * steps: [{ key, label, render(), ready?, auto? }] for the steps after the item is chosen (customer, date, time, confirm).
@@ -16,11 +16,14 @@ const KINDS = [
   { value: "game", label: "Games", icon: Gamepad2, noun: (n) => `${n} game${n === 1 ? "" : "s"}` },
   { value: "event", label: "Events", icon: Trophy, noun: (n) => `${n} upcoming` },
   { value: "combo", label: "Combo packs", icon: Package, noun: (n) => `${n} pack${n === 1 ? "" : "s"}` },
+  { value: "space", label: "Theatre", icon: Clapperboard, noun: (n) => `${n} room${n === 1 ? "" : "s"}` },
 ];
+const PICK = { game: ["Game", "Pick a game"], event: ["Event", "Pick an event"], combo: ["Pack", "Pick a combo pack"], space: ["Room", "Pick a room"] };
+const ART = { event: "trophy", combo: "package", space: "clapperboard" };
 
-const priceOf = (kind, it) => (kind === "event" ? fmtDate(it.date) : kind === "combo" ? inr(it.price) : `${inr(it.default_rate)}/player/hr`);
+const priceOf = (kind, it) => (kind === "event" ? fmtDate(it.date) : kind === "combo" ? inr(it.price) : kind === "space" ? `${inr(it.hourly_rate)}/hr` : `${inr(it.default_rate)}/player/hr`);
 
-export default function StepWizard({ kind, setKind, item, onPick, catalog, steps, step, setStep, picked, inPage = false }) {
+export default function StepWizard({ kind, setKind, item, onPick, catalog, steps, step, setStep, picked }) {
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
 
@@ -35,7 +38,7 @@ export default function StepWizard({ kind, setKind, item, onPick, catalog, steps
   const all = [
     { key: "type", label: "Type", title: "What are you booking?" },
     ...(kind === "game" && groups.length > 1 ? [{ key: "category", label: "Category", title: "Pick a category" }] : []),
-    { key: "item", label: kind === "event" ? "Event" : kind === "combo" ? "Pack" : "Game", title: kind === "event" ? "Pick an event" : kind === "combo" ? "Pick a combo pack" : "Pick a game" },
+    { key: "item", label: PICK[kind][0], title: PICK[kind][1] },
     ...steps,
   ];
   const idx = Math.max(0, all.findIndex((s) => s.key === step));
@@ -101,7 +104,7 @@ export default function StepWizard({ kind, setKind, item, onPick, catalog, steps
           <div className="wiz-items">
             {items.map((it) => (
               <button key={it.id} type="button" className={`wiz-item ${item?.id === it.id ? "on" : ""}`} onClick={() => { onPick(it); go(all[itemIdx + 1].key); }}>
-                <span className="wiz-item-art"><ItemArt item={it} ratio="1/1" radius={12} icon={kind === "event" ? "trophy" : kind === "combo" ? "package" : undefined} /></span>
+                <span className="wiz-item-art"><ItemArt item={it} ratio="1/1" radius={12} icon={ART[kind]} /></span>
                 <span className="wiz-tile-text">
                   <b>{clean(it.title || it.name)}</b>
                   <small>{priceOf(kind, it)}</small>
@@ -118,7 +121,7 @@ export default function StepWizard({ kind, setKind, item, onPick, catalog, steps
   }
 
   return (
-    <div className={`wiz ${inPage ? "in-page" : ""}`}>
+    <div className="wiz">
       <ol className="wiz-steps" aria-label="Booking steps">
         {all.map((s, i) => (
           <li key={s.key} className={i === idx ? "on" : i < idx || (s.key !== "confirm" && reachable(i + 1)) ? "done" : ""}>

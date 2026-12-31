@@ -1,6 +1,7 @@
-/** First-visit dashboard tour: steps, "seen" memory and card placement. Plain JS (unit-tested); the UI is components/Tour.jsx.
- *  Steps point at elements marked `data-tour="<key>"` in DashShell. The first visible match is used, so one step can
- *  highlight the sidebar on desktop and the bottom tab bar on phones. */
+/** First-visit tours (the website for visitors, the dashboard for players and staff): steps, "seen" memory and card
+ *  placement. Plain JS (unit-tested); the UI is components/Tour.jsx.
+ *  Steps point at elements marked `data-tour="<key>"` in Layout, Home and DashShell. The first visible match is used, so
+ *  one step can highlight the sidebar on desktop and the bottom tab bar on phones. */
 
 export const TOUR_EVENT = "dqd-tour-replay";
 const KEY = "dqd-tour-done";
@@ -15,12 +16,26 @@ export function markTourDone(user, audience, store = globalThis.localStorage) {
   try { store?.setItem(tourKey(user, audience), new Date().toISOString()); } catch { /* private mode */ }
 }
 
-/** Ask an open dashboard to start the tour again (PageHelp and the profile menu use this). */
+/** Ask for the tour again (PageHelp, the profile menu, the phone menu and the footer use this). */
 export function replayTour() { window.dispatchEvent(new CustomEvent(TOUR_EVENT)); }
+
+/** The visitors' tour hasn't been shown yet and can start on this page: other pop-ups wait for it. */
+export const visitorTourDue = (user) => !user && location.pathname === "/" && scrollY < innerHeight && !tourDone(null, "visitor");
 
 /* `targets`: data-tour keys tried in order. `optional`: drop the step when nothing is visible (e.g. no main action for this staff member).
  * `alt` / `altTitle`: text used when the fallback target (the phone's three-dot "more" button) is the one shown.
- * `skipIfSame`: drop the step when it would highlight the same element as the step before (help and bell share that button on phones). */
+ * `skipIfSame`: drop the step when it would highlight the same element as the step before (help and bell share that button on phones).
+ * `far`: the element may be further down the page; the tour scrolls to it. `guest`: only for people without an account.
+ * `next`: what the button says instead of "Next". `art`: a small picture above the text (components/Tour.jsx). */
+const VISITOR = [
+  { title: "New to DQD?", body: "Take a quick look at how booking works and what else is here. A few stops, about 20 seconds.", next: "Show me" },
+  { targets: ["book"], title: "Booking takes a minute", body: "No account needed. This button stays with you on every page.", art: "booking" },
+  { targets: ["walk", "live"], far: true, title: "Walk inside first", body: "The whole café in 3D. Walk around, sit down, play a round, and see which places are free right now.",
+    altTitle: "See what's free", alt: "The whole café in 3D: see which places are free right now, or walk around and play a round." },
+  { targets: ["menu", "links"], title: "Everything else", body: "Events, combo packs, happy hours, the food menu and free mini games are in this menu. You can start this tour again from there too.",
+    alt: "Events, combo packs, happy hours, the food menu and free mini games. You can start this tour again from the bottom of the page." },
+  { targets: ["account"], guest: true, title: "An account is optional", body: "It keeps your tickets in one place and earns points you can use on your next booking." },
+];
 const PLAYER = [
   { title: "Welcome to your dashboard", body: "A quick look around, so you know where everything is. It takes under a minute." },
   { targets: ["nav"], title: "Your menu", body: "Overview, bookings, loyalty points and your profile live here. On a phone it's the bar at the bottom of the screen." },
@@ -42,10 +57,11 @@ const STAFF = [
   { targets: ["profile"], title: "Your account", body: "Switch between dark and light, edit your profile or sign out from your picture." },
 ];
 
-export const tourSteps = (audience) => (audience === "admin" ? STAFF : PLAYER);
+export const tourSteps = (audience) => ({ visitor: VISITOR, admin: STAFF }[audience] || PLAYER);
 
 /** Where to put the step card (fixed position) next to `rect`, kept inside the viewport.
- *  Tries below, above, right, then left of the target; centres it if none fits. Returns { left, top, placement }. */
+ *  Tries below, above, right, then left of the target; if none fits, the end of the screen that hides less of it.
+ *  Returns { left, top, placement }. */
 export function placeCard(rect, card, view, gap = 14, pad = 12) {
   const clampX = (x) => Math.min(Math.max(pad, x), Math.max(pad, view.w - card.w - pad));
   const clampY = (y) => Math.min(Math.max(pad, y), Math.max(pad, view.h - card.h - pad));
@@ -56,5 +72,6 @@ export function placeCard(rect, card, view, gap = 14, pad = 12) {
   if (rect.top - gap - card.h >= pad) return { left: clampX(cx), top: rect.top - gap - card.h, placement: "top" };
   if (rect.right + gap + card.w <= view.w - pad) return { left: rect.right + gap, top: clampY(cy), placement: "right" };
   if (rect.left - gap - card.w >= pad) return { left: rect.left - gap - card.w, top: clampY(cy), placement: "left" };
-  return { left: clampX((view.w - card.w) / 2), top: clampY((view.h - card.h) / 2), placement: "center" };
+  const low = view.h - card.h - pad;
+  return { left: clampX(cx), top: rect.bottom - low < pad + card.h - rect.top ? clampY(low) : pad, placement: "center" };
 }

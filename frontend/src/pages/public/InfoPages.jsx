@@ -71,7 +71,7 @@ export function TermsPage() {
     <Doc title="Terms & conditions" draft path="/terms"
       intro={`These terms apply to everyone who visits ${BRAND.name}, uses this website, or books a session, event, combo pack or the private theatre.`}
       sections={[
-        ["Bookings", ["Online bookings are requests until approved by our team. You'll receive a confirmation email with a PDF e-ticket once approved. Please call us after booking to confirm your slot.", "WhatsApp (“book without sign in”) requests are confirmed only after our team replies."]],
+        ["Bookings", ["Online bookings are requests until approved by our team. You'll receive a confirmation email with a PDF e-ticket once approved. Please call us after booking to confirm your slot.", "Requests sent on WhatsApp (booking without an account) are confirmed only after our team replies."]],
         ["Payment", ["Payment is collected at the venue in Indian Rupees. Prices shown include applicable discounts such as happy hours. We may update prices at any time; the price shown when you booked is honoured."]],
         ["Accounts", ["You are responsible for keeping your password safe and for activity on your account. Provide accurate details. We may suspend accounts that break these terms or the house rules."]],
         ["Loyalty points", ["Points are earned when a session is checked in or completed, have no cash value, are non-transferable and may be adjusted for misuse or reversed bookings. The programme may change with notice."]],
@@ -85,7 +85,7 @@ export function TermsPage() {
 
 export function PrivacyPage() {
   return (
-    <Doc title="Privacy policy" draft updated="20 December 2026" path="/privacy"
+    <Doc title="Privacy policy" draft updated="31 December 2026" path="/privacy"
       intro={`This explains, in plain English, what ${BRAND.name} collects when you use this website and why. We never sell your data.`}
       sections={[
         ["When you browse (no account needed)", [[
@@ -102,20 +102,22 @@ export function PrivacyPage() {
           "A one-time code sent to your email to confirm it's you.",
         ], "Your date of birth is used for your birthday treat and birthday wishes."]],
         ["When you sign in with Google", ["If you choose Google sign-in, Google shares your name, email address and whether that email is verified. We don't receive your Google password or contacts. Google's own privacy policy applies to your Google account.",
-          "On the “Book on WhatsApp” form, if Google sign-in is set up, Google may show its own one-tap prompt. If you previously chose to share your Google account with this site, Google may sign you in automatically and show a “Signing you in” notice. Either way, we receive only your name and email address. We use them to fill the form and keep the email with your request, marked as coming from Google. You can close the prompt, clear the email field, or type a different one. You can stop automatic sign-in in your Google account settings.",
+          "When you book without an account and Google sign-in is set up, Google may show its own one-tap prompt. If you previously chose to share your Google account with this site, Google may sign you in automatically and show a “Signing you in” notice. Either way, we receive only your name and email address. We use them to fill the form and keep the email with your request, marked as coming from Google. You can close the prompt, clear the email field, or type a different one. You can stop automatic sign-in in your Google account settings.",
           "The email field also works with your browser's own autofill, which you control. We don't use hidden fields, read saved passwords, or try to identify you from your device."]],
         ["When you book", [[
           "What you booked (game, event, combo or space), date, time, number of players and optional player names.",
           "Your mobile and email, so we can confirm the booking and send your e-ticket.",
           "A QR code on your e-ticket. It holds a signed booking reference (no personal details), which staff scan to check you in.",
           "A private ticket link that we may send you on WhatsApp.",
-          "“Book on WhatsApp”: your name (optional), mobile, optional email, the slot you chose and the device details listed above. If you're signed in, we link the request to your account. Staff use it to reply on WhatsApp, may add notes and a status, and turn it into a booking once you agree. The chat itself happens in WhatsApp, under WhatsApp's own privacy policy.",
+          "Booking without an account: your name (optional), mobile, optional email, the slot you chose and the device details listed above. If you're signed in, we link the request to your account. Staff use it to reply on WhatsApp, may add notes and a status, and turn it into a booking once you agree. The chat itself happens in WhatsApp, under WhatsApp's own privacy policy.",
         ]]],
         ["Loyalty points", ["We keep your points balance and history: points earned on completed bookings, points used on bookings, bonus or birthday points from staff, and any reversals. Staff may send you a WhatsApp message when your points change. Points have no cash value, and there is no stored money or payment card on this site."]],
         ["Sign-ins and activity logs", ["For your security we record sign-ins (device, IP address, time) and keep a log of actions on the site, such as bookings, profile changes, failed sign-ins and errors. Staff with permission can see these logs. Every staff action is logged too."]],
         ["Cookies and browser storage", [[
           "Sign-in tokens: needed to keep you signed in (essential).",
-          "Theme choice (dark or light) and your cookie choice: essential.",
+          "Theme choice (dark or light), your cookie choice, whether you have seen the quick tour and whether you hid the festival effects: essential.",
+          "The booking you are putting together, with the name and number you typed: kept in this browser tab only, so nothing is lost when you go back a step. It's gone once you send it or close the tab.",
+          "A copy of our games and prices, so the site opens faster next time. It says nothing about you.",
           "Visitor ID: only after you accept.",
           "Arcade: your high scores, wins and sound on/off stay in your browser. The games run on your device and send nothing to us.",
           "Parannu Adikkada! (the arcade game for up to 6 phones): only when you host or join a game, your browser contacts PeerJS, a free outside matchmaking service, which sees the 4-letter game code and your IP address so the phones can find each other. A Google server may help the phones find a direct route. During a match your phone sends its moves to the host's phone (directly, or through PeerJS's relay when a direct link isn't possible), and the host's phone passes them on to the other players, so phones in the game can see each other's IP address. Players are shown only by colour. Nothing goes to DQD, and practice against the CPU uses no network.",
@@ -167,7 +169,7 @@ export function AboutPage() {
       <div className="about-grid">
         <Reveal>
           <div className="eyebrow">About our gaming lounge in Kochi</div>
-          <h1 style={{ fontSize: "var(--fs-h1)", marginTop: 12 }}>A living room for<br /><span className="gradient-text">every kind of player.</span></h1>
+          <h1 style={{ fontSize: "var(--fs-h1)", marginTop: 12 }}>A living room for<br />every kind of player</h1>
           <p className="text-2" style={{ marginTop: 18, fontSize: 17 }}>{BRAND.name} started with a simple idea: gaming is better together. We built a calm, comfortable lounge in {BRAND.city} where friends, families and teams can play the latest titles on great screens without owning a single console.</p>
           <p className="text-2" style={{ marginTop: 12, fontSize: 17 }}>Today you can race on direct-drive sims, step into VR, battle on PS5, settle scores over board games, or book our private mini theatre for a movie night that feels like your own cinema.</p>
           <div className="row wrap" style={{ gap: 10, marginTop: 22 }}><Link to="/games" className="btn primary">Explore games</Link><Link to="/contact" className="btn">Visit us</Link></div>
@@ -200,7 +202,7 @@ export function ContactPage() {
   ];
   return (
     <section className="container" style={{ paddingTop: 30 }}>
-      <SectionHead page eyebrow="Come say hi" title="Contact & directions" sub={`Find us at Kadavanthra Junction, Kochi. Open every day, ${openHours(site, HOURS)}. Walk-ins welcome when screens are free.`} />
+      <SectionHead page title="Contact & directions" sub={`Find us at Kadavanthra Junction, Kochi. Open every day, ${openHours(site, HOURS)}. Walk-ins welcome when screens are free.`} />
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))" }}>
         {cards.map(([I, h, t, href], i) => (
           <Reveal key={h} i={i}>
@@ -229,7 +231,7 @@ export function FaqPage() {
   useSeo({ ...pageMeta("/faq"), jsonLd: [breadcrumbLd(trailFor("/faq")), faqLd(faq)] });
   return (
     <section className="container" style={{ paddingTop: 30, maxWidth: 820 }}>
-      <SectionHead page eyebrow="Help" title="Frequently asked questions" />
+      <SectionHead page title="Frequently asked questions" />
       <div className="stack" style={{ gap: 10 }}>
         {faq.map(([q, a], i) => (
           <div key={q} className="card" style={{ padding: 0, overflow: "hidden" }}>

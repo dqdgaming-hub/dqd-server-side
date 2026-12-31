@@ -6,7 +6,7 @@ import { Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { CONTACT } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
-import { clean, fmtDate, fmtTime, inr } from "../../lib/format";
+import { clean, fmtDate, fmtHours, fmtTime, inr } from "../../lib/format";
 import { isMobileDevice, lastWhatsAppRequest, prettyPhone } from "../../lib/phone";
 import { useSeo } from "../../lib/seo";
 
@@ -124,12 +124,13 @@ export function BookingRequestedPage() {
       {sum && (
         <div className="card" style={{ margin: "0 auto 18px", padding: 14, maxWidth: 400, textAlign: "left", background: "var(--surface-2)" }}>
           <div className="row between" style={{ gap: 8 }}><b>{clean(req.item || sum.item)}</b>{req.ref && <span className="pill mono">Ref {req.ref}</span>}</div>
-          <div className="hint">{fmtDate(sum.date, { weekday: "short", day: "numeric", month: "short" })} · {fmtTime(sum.time)} · {sum.players} {sum.players === 1 ? "person" : "people"}</div>
+          <div className="hint">{fmtDate(sum.date, { weekday: "short", day: "numeric", month: "short" })}, {fmtTime(sum.time)}{sum.hours ? ` for ${fmtHours(sum.hours)}` : ""}, {sum.players} {sum.players === 1 ? "person" : "people"}</div>
+          {sum.total && <div className="row between" style={{ marginTop: 8 }}><span className="hint">Pay at the venue</span><b>{inr(sum.total)}</b></div>}
         </div>
       )}
       <div className="row done-actions" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
         {url && <a className="btn whatsapp lg" href={url} target={mobile ? undefined : "_blank"} rel="noopener noreferrer"><MessageCircle size={18} /> {mobile ? "Open WhatsApp" : "Open WhatsApp again"}</a>}
-        {!user && <Link to="/signup" className="btn lg">Create an account for e-tickets & points</Link>}
+        {!user && <Link to="/signup" className="btn lg">Create a free account</Link>}
       </div>
       {url && (
         <div className="stack" style={{ gap: 8, marginTop: 18, alignItems: "center" }}>

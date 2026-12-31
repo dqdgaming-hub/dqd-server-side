@@ -22,6 +22,26 @@ export function statusLabel(s) {
 
 export const MODE_LABEL = { ps5: "Normal PS5", simulator: "Racing simulator" };
 
+/** Times are always the café's own (Kochi), wherever the visitor is. */
+export const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
+
+/** Names that fit a label or a button: "PS5 1", "Pool Table"… (a short name from the admin panel is kept as it is). */
+export function shortName(s) {
+  if (s.kind === "ps5") return `PS5 ${Number(s.code.slice(-2)) || ""}`.trim();
+  return s.name.length <= 13 ? s.name : { stream: "Theatre", pool: "Pool", counter: "Counter", kitchen: "Kitchen" }[s.kind] || s.name;
+}
+
+/** A place in two or three words, with the time left when it is known: "Free now", "Free in 42 min", "Booked 8:00 pm". */
+export function statusWord(s, now = Date.now()) {
+  if (s.frozen || s.status === "maintenance") return "Back soon";
+  if (isService(s)) return SERVICE_LABEL[s.status] || s.status;
+  if (s.status === "available") return "Free now";
+  if (s.status === "reserved") return s.starts_at ? `Booked ${clock(s.starts_at)}` : "Booked";
+  if (s.status !== "occupied") return "Closed";
+  const left = s.expected_free_at ? Math.ceil((Date.parse(s.expected_free_at) - now) / 60000) : 0;
+  return left > 0 && left < 720 ? `Free in ${left < 60 ? `${left} min` : `${Math.floor(left / 60)}h${left % 60 ? ` ${left % 60}m` : ""}`}` : "In use";
+}
+
 /** Seconds since the session started (0 when there's no running session). */
 export function sessionSeconds(s, now = Date.now()) {
   if (!s?.session_started_at || s.status !== "occupied") return 0;

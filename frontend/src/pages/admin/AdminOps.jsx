@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import {
-  Activity, AlertTriangle, Bug, Cake, CalendarHeart, CalendarPlus, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Gauge, HardDrive, Layers, Mail, MemoryStick, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, StickyNote, Trash2, Upload, UserRound, Users, Wifi, XCircle,
+  Activity, AlertTriangle, Bug, Cake, CalendarHeart, CalendarPlus, CheckCircle2, Clock3, Coins, Cpu, Database, Download, Eye, Gauge, HardDrive, Layers, Mail, MemoryStick, MessageCircle, Monitor, PartyPopper, Pencil, Plus, RefreshCcw, Save, Search, Send, Server, Star, StickyNote, Trash2, Upload, UserRound, Users, Wifi, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,10 +12,12 @@ import { api, API_URL, download } from "../../lib/api";
 import { LIMITS } from "../../lib/constants";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
-import { bytes, fmtDate, fmtDateTime, fmtHour, fmtTime, inr, isoDate, timeAgo } from "../../lib/format";
+import { bytes, fmtDate, fmtDateTime, fmtHour, fmtHours, fmtTime, inr, isoDate, timeAgo } from "../../lib/format";
 import { prettyPhone } from "../../lib/phone";
+import { countdownLabel } from "../../lib/season";
 import { useSeo } from "../../lib/seo";
 import { Panel, tooltipStyle } from "./AdminCore";
+import BookingTimes from "./BookingTimes";
 import { InfoText, Meter, TopList, ViewCountsSection } from "./Insights";
 import PersonDetail from "./PersonDetail";
 
@@ -174,7 +176,7 @@ function LeadCard({ l, onOpen, onConvert, onSent, onAccount }) {
       </div>
       <div className="lead-want">
         <b>{l.item_title}</b>
-        <div className="hint">{l.date ? fmtDate(l.date, { weekday: "short", day: "numeric", month: "short" }) : "—"} · {l.time ? fmtTime(l.time) : "—"} · {l.players} {l.players === 1 ? "person" : "people"}</div>
+        <div className="hint">{l.date ? fmtDate(l.date, { weekday: "short", day: "numeric", month: "short" }) : "—"} · {l.time ? fmtTime(l.time) : "—"}{l.hours ? ` for ${fmtHours(l.hours)}` : ""} · {l.players} {l.players === 1 ? "person" : "people"}</div>
       </div>
       <LeadContact l={l} onAccount={onAccount} />
       {l.notes && <Expandable height={66} title="Notes" className="lead-notes-box"><p className="lead-notes">{l.notes}</p></Expandable>}
@@ -217,7 +219,7 @@ function LeadDetail({ lead, onClose, onChanged, onConvert, onAccount }) {
       <div className="stack" style={{ gap: 16 }}>
         <div className="card" style={{ padding: 12, background: "var(--surface-2)" }}>
           <b>{lead.item_title}</b>
-          <div className="hint">{lead.date ? fmtDate(lead.date, { weekday: "long", day: "numeric", month: "long" }) : "—"} · {lead.time ? fmtTime(lead.time) : "—"} · {lead.players} {lead.players === 1 ? "person" : "people"}</div>
+          <div className="hint">{lead.date ? fmtDate(lead.date, { weekday: "long", day: "numeric", month: "long" }) : "—"} · {lead.time ? fmtTime(lead.time) : "—"}{lead.hours ? ` for ${fmtHours(lead.hours)}` : ""} · {lead.players} {lead.players === 1 ? "person" : "people"}</div>
           <div style={{ marginTop: 8 }}><LeadContact l={lead} onAccount={onAccount} /></div>
           <div className="hint" style={{ marginTop: 8 }}>Sent {fmtDateTime(lead.created_at)} from {[lead.device_type, lead.os, lead.browser].filter(Boolean).join(" · ") || "an unknown device"}{lead.handled_by ? ` · last handled by ${lead.handled_by}` : ""}</div>
         </div>
@@ -285,7 +287,7 @@ export function AdminLeads() {
   const onAccount = can("users") ? setPerson : null;
   const open = (l) => {
     setConfirmErr({});
-    setConfirm({ lead: l, date: l.date || "", time: l.time || "", hours: 1, players: l.players, name: l.name || l.account?.full_name || "", phone: l.phone ? prettyPhone(l.phone) : l.account?.phone ? prettyPhone(l.account.phone) : "", email: l.contact_email || l.account?.email || "" });
+    setConfirm({ lead: l, date: l.date || "", time: l.time || "", hours: Number(l.hours) || 1, players: l.players, name: l.name || l.account?.full_name || "", phone: l.phone ? prettyPhone(l.phone) : l.account?.phone ? prettyPhone(l.account.phone) : "", email: l.contact_email || l.account?.email || "" });
   };
   const doConfirm = async (e) => {
     e?.preventDefault();
@@ -320,7 +322,7 @@ export function AdminLeads() {
         )}
       </div>
       <p className="hint">
-        <Info>Requests sent with “Book on WhatsApp”. The email shows where it came from: typed in the form, the Google account the visitor chose, or their DQD account. Nothing is booked until you convert it.</Info>{" "}
+        <Info>Booking requests people sent on WhatsApp from the booking page. The email shows where it came from: typed in the form, the Google account the visitor chose, or their DQD account. Nothing is booked until you convert it.</Info>{" "}
         {tab === "visitors" ? "Devices that visited the site, newest first." : "Reply on WhatsApp in one tap, then convert the request into a booking once it's agreed."}
       </p>
       {!data ? <Skeleton h={240} /> : data.error ? <Empty icon="Ghost" title="Couldn't load the requests" action={<button className="btn" onClick={load}><RefreshCcw size={15} /> Try again</button>}>{data.error}</Empty>
@@ -330,15 +332,15 @@ export function AdminLeads() {
               {data.results.map((l) => <LeadCard key={l.id} l={l} onOpen={setDetail} onConvert={open} onSent={changed} onAccount={onAccount} />)}
             </div>
           ) : (
-            <div className="table-wrap"><table className="t">
-              <thead><tr><th>Device</th><th>Network</th><th className="hide-sm">Account / email</th><th>Visits</th><th className="hide-sm">Last seen</th></tr></thead>
+            <div className="table-wrap stack-sm"><table className="t">
+              <thead><tr><th>Device</th><th>Network</th><th>Account / email</th><th>Visits</th><th>Last seen</th></tr></thead>
               <tbody>{data.results.map((v) => (
                 <tr key={v.id}>
-                  <td><b>{v.device_type}</b> {v.device}<div className="hint">{v.os} · {v.browser} · {v.screen}</div></td>
-                  <td className="mono">{v.ip}<div className="hint">{v.timezone} · {v.language}</div></td>
-                  <td className="hide-sm">{v.user ? v.user.full_name : "Guest"}<div className="hint">{v.browser_email || v.user?.email || ""}</div></td>
-                  <td className="mono">{v.visits}</td>
-                  <td className="hide-sm hint">{timeAgo(v.updated_at)}<div>{v.last_path}</div></td>
+                  <td className="t-main"><b>{v.device_type}</b> {v.device}<div className="hint">{v.os} · {v.browser} · {v.screen}</div></td>
+                  <td data-l="Network" className="mono">{v.ip}<div className="hint">{v.timezone} · {v.language}</div></td>
+                  <td data-l="Account">{v.user ? v.user.full_name : "Guest"}<div className="hint">{v.browser_email || v.user?.email || ""}</div></td>
+                  <td data-l="Visits" className="mono">{v.visits}</td>
+                  <td data-l="Last seen" className="hint">{timeAgo(v.updated_at)}<div>{v.last_path}</div></td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -351,7 +353,7 @@ export function AdminLeads() {
             {confirm.lead.kind !== "event" && <>
               <Field label="Date" error={confirmErr.date}><input className="input" type="date" {...cf("date")} /></Field>
               <Field label="Start time" error={confirmErr.time}><input className="input" type="time" {...cf("time")} /></Field>
-              <Field label="Hours" error={confirmErr.hours} info="How long they'll play (games and screening space)."><input className="input" type="number" inputMode="numeric" min={1} max={12} {...cf("hours")} /></Field>
+              <Field label="Hours" error={confirmErr.hours} info="How long they'll play, in half hours: 1.5 is an hour and a half. Combo packs keep their own length."><input className="input" type="number" inputMode="decimal" min={0.5} max={12} step={0.5} {...cf("hours")} /></Field>
             </>}
             <Field label="People" error={confirmErr.players}><input className="input" type="number" inputMode="numeric" min={1} max={50} {...cf("players")} /></Field>
             <Field label="Customer name" error={confirmErr.name}><input className="input" autoComplete="off" placeholder="As given on WhatsApp" {...cf("name")} /></Field>
@@ -534,17 +536,17 @@ export function AdminFinance() {
       }>
         {!rows ? <SkeletonTable rows={4} cols={4} /> : !rows.length ? <Empty icon="Receipt" title="No entries in this period" action={<button className="btn primary" onClick={() => setEdit("new")}><Plus size={15} /> Add entry</button>} /> : (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap stack-sm">
               <table className="t">
                 <thead><tr><th>Date</th><th>Entry</th><th className="hide-sm">Added</th><th className="hide-sm">Last updated</th><th style={{ textAlign: "right" }}>Amount</th><th className="t-actions">Actions</th></tr></thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
-                      <td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.date, { day: "numeric", month: "short", year: "numeric" })}</td>
-                      <td><b>{r.title}</b><div className="hint"><span className={`pill ${r.kind === "income" ? "success" : "danger"}`} style={{ padding: "1px 7px", fontSize: 11 }}>{r.kind}</span> {r.category}{r.note ? ` · ${r.note}` : ""}</div></td>
+                      <td data-l="Date" style={{ whiteSpace: "nowrap" }}>{fmtDate(r.date, { day: "numeric", month: "short", year: "numeric" })}</td>
+                      <td className="t-main"><b>{r.title}</b><div className="hint"><span className={`pill ${r.kind === "income" ? "success" : "danger"}`} style={{ padding: "1px 7px", fontSize: 11 }}>{r.kind}</span> {r.category}{r.note ? ` · ${r.note}` : ""}</div></td>
                       <td className="hide-sm"><span className="audit">{r.created_by_name || "—"}<small>{fmtDateTime(r.created_at)}</small></span></td>
                       <td className="hide-sm"><span className="audit">{r.updated_by_name || r.created_by_name || "—"}<small>{fmtDateTime(r.updated_at || r.created_at)}</small></span></td>
-                      <td className="mono" style={{ textAlign: "right", fontWeight: 800, color: r.kind === "income" ? "var(--success)" : "var(--danger)" }}>{r.kind === "income" ? "+" : "−"}{inr(r.amount)}</td>
+                      <td className="t-end mono" style={{ textAlign: "right", whiteSpace: "nowrap", fontWeight: 800, color: r.kind === "income" ? "var(--success)" : "var(--danger)" }}>{r.kind === "income" ? "+" : "−"}{inr(r.amount)}</td>
                       <td className="t-actions"><div className="act-group">
                         <button className="btn sm" onClick={() => setEdit(r)}><Pencil size={14} /><span className="hide-sm">Update</span></button>
                         <button className="btn sm danger" onClick={() => remove(r)}><Trash2 size={14} /><span className="hide-sm">Delete</span></button>
@@ -600,15 +602,15 @@ export function AdminLogs() {
         {visitor && <button className="btn sm" onClick={() => reset(setVisitor)("")}>Visitor {visitor.slice(0, 8)}… <XCircle size={14} /></button>}
       </div>
       {!data ? <SkeletonTable rows={8} cols={3} /> : (
-        <div className="table-wrap"><table className="t">
-          <thead><tr><th>When</th><th>Who</th><th>Action</th><th className="hide-sm">Details</th><th className="hide-sm">IP</th></tr></thead>
+        <div className="table-wrap stack-sm"><table className="t">
+          <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
           <tbody>{data.results.map((l) => (
             <tr key={l.id}>
-              <td className="hint" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(l.created_at)}</td>
-              <td>{l.actor_label}{l.meta?.visitor_id && !l.actor && <div><button className="btn sm ghost" style={{ padding: "0 6px", minHeight: 0 }} onClick={() => reset(setVisitor)(l.meta.visitor_id)} title="Show everything this visitor did">{l.meta.visitor_id.slice(0, 8)}…</button></div>}</td>
-              <td><span className={`pill ${l.level === "warning" ? "warn" : l.level === "error" ? "danger" : ""}`}>{l.category}</span> <b>{l.action.replace(/_/g, " ")}</b><div className="hint">{l.target}</div></td>
-              <td className="hide-sm hint" style={{ maxWidth: 280, wordBreak: "break-word" }}><Expandable height={60} title="Log details">{Object.entries(l.meta || {}).filter(([k, v]) => v !== null && v !== "" && k !== "visitor_id").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</Expandable></td>
-              <td className="hide-sm mono hint">{l.ip}</td>
+              <td data-l="When" className="hint" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(l.created_at)}</td>
+              <td data-l="Who">{l.actor_label}{l.meta?.visitor_id && !l.actor && <div><button className="btn sm ghost" style={{ padding: "0 6px", minHeight: 0 }} onClick={() => reset(setVisitor)(l.meta.visitor_id)} title="Show everything this visitor did">{l.meta.visitor_id.slice(0, 8)}…</button></div>}</td>
+              <td className="t-main"><span className={`pill ${l.level === "warning" ? "warn" : l.level === "error" ? "danger" : ""}`}>{l.category}</span> <b>{l.action.replace(/_/g, " ")}</b><div className="hint">{l.target}</div></td>
+              <td data-l="Details" className="hint" style={{ maxWidth: 280, wordBreak: "break-word" }}><Expandable height={60} title="Log details">{Object.entries(l.meta || {}).filter(([k, v]) => v !== null && v !== "" && k !== "visitor_id").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</Expandable></td>
+              <td data-l="IP" className="mono hint">{l.ip}</td>
             </tr>
           ))}</tbody>
         </table></div>
@@ -847,7 +849,7 @@ export function AdminVitals() {
     <div className="stack" style={{ gap: 16 }}>
       <div className="row wrap between">
         <div className="row" style={{ gap: 12 }}>
-          <motion.span animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 2, repeat: Infinity }} className="avatar" style={{ width: 48, height: 48, borderRadius: 16, background: overall === "ok" ? "var(--mint)" : overall === "down" ? "var(--danger)" : "var(--warn)", color: overall === "ok" ? "var(--on-secondary)" : undefined }}><Activity size={22} /></motion.span>
+          <span className="avatar loop-beat" style={{ width: 48, height: 48, borderRadius: 16, background: overall === "ok" ? "var(--mint)" : overall === "down" ? "var(--danger)" : "var(--warn)", color: overall === "ok" ? "var(--on-secondary)" : undefined }}><Activity size={22} /></span>
           <div><h2 style={{ fontSize: 22 }}>{overall === "ok" ? "All systems normal" : overall === "down" ? "Something is down" : overall ? "Needs attention" : "Checking…"}</h2><div className="hint">Updates every {LIMITS.vitalsRefreshMs / 1000}s · server uptime {Math.floor(up / 3600)}h {Math.floor((up % 3600) / 60)}m</div></div>
         </div>
         <div className="row"><label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto refresh</label><button className="btn sm" onClick={load}><RefreshCcw size={14} /> Refresh</button></div>
@@ -965,10 +967,10 @@ export function AdminBackups() {
       </div>
       <Panel title="Backup history">
         {!data ? <Skeleton h={120} /> : !data.records.length ? <Empty icon="Archive" title="No backups yet" /> : (
-          <div className="table-wrap" style={{ border: 0 }}><table className="t">
-            <thead><tr><th>When</th><th>Type</th><th>File</th><th className="hide-sm">Size</th><th>Status</th><th className="t-actions">File</th></tr></thead>
+          <div className="table-wrap stack-sm" style={{ border: 0 }}><table className="t">
+            <thead><tr><th>When</th><th>Type</th><th>File</th><th>Size</th><th>Status</th><th className="t-actions">File</th></tr></thead>
             <tbody>{data.records.map((r) => (
-              <tr key={r.id}><td className="hint">{fmtDateTime(r.created_at)}<div>{r.created_by_name || "Automatic"}</div></td><td><span className="pill">{r.kind}</span> {r.period}</td><td className="mono" style={{ fontSize: 12.5, wordBreak: "break-all" }}>{r.file_name}</td><td className="hide-sm">{bytes(r.size)}</td><td><StatusPill status={r.status === "ok" ? "active" : "pending"} label={r.status} /></td><td className="t-actions">{r.has_file ? <button className="btn sm" onClick={() => download(`/admin/backups/${r.id}/download`, r.file_name).catch((e) => toast.error(e.message))}><Download size={14} /><span className="hide-sm">Download</span></button> : <span className="hint">{r.kind === "restore" ? "Upload not kept" : "—"}</span>}</td></tr>
+              <tr key={r.id}><td data-l="When" className="hint">{fmtDateTime(r.created_at)}<div>{r.created_by_name || "Automatic"}</div></td><td className="t-main"><span className="pill">{r.kind}</span> {r.period}</td><td data-l="File" className="mono" style={{ fontSize: 12.5, wordBreak: "break-all" }}>{r.file_name}</td><td data-l="Size">{bytes(r.size)}</td><td className="t-end"><StatusPill status={r.status === "ok" ? "active" : "pending"} label={r.status} /></td><td className="t-actions">{r.has_file ? <button className="btn sm" onClick={() => download(`/admin/backups/${r.id}/download`, r.file_name).catch((e) => toast.error(e.message))}><Download size={14} /><span className="hide-sm">Download</span></button> : <span className="hint">{r.kind === "restore" ? "Upload not kept" : "—"}</span>}</td></tr>
             ))}</tbody>
           </table></div>
         )}
@@ -1005,13 +1007,14 @@ export function AdminSettings() {
             </Select>
           </Field>
           <Field label="Closes at">
-            <Select className="select" style={{ width: 160 }} value={s.close_hour} disabled={busy} onChange={(e) => save({ close_hour: Number(e.target.value) })}>
+            <Select className="select" style={{ width: 190 }} value={s.close_hour} disabled={busy} onChange={(e) => save({ close_hour: Number(e.target.value) })}>
               {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{fmtHour(h)}{h <= s.open_hour ? " (next day)" : ""}</option>)}
             </Select>
           </Field>
           <span className="pill mint" style={{ marginBottom: 10 }}>Open {fmtHour(s.open_hour)} – {fmtHour(s.close_hour)}{s.close_hour <= s.open_hour ? " · past midnight" : ""}</span>
         </div>
       </Panel>
+      <BookingTimes s={s} onSaved={setS} />
       <Panel title={<><Coins size={16} /> Loyalty & reviews</>} info="Points per game and per combo are set on each game / combo. Players can claim points on a booking once they reach the threshold.">
         <div className="row wrap" style={{ gap: 14, alignItems: "flex-end" }}>
           <Field label="Claim from (points)" info="Players need at least this many points to use them, and they're spent in blocks of this size.">
@@ -1050,37 +1053,39 @@ export function AdminSettings() {
       </Panel>
       {!isSuper && <p className="hint">Season mode and birthday wishes are managed by the super admin.</p>}
       {isSuper && <>
-      <Panel title={<><PartyPopper size={16} /> Season mode</>} info={`Automatic mode starts each festival's look ${s.lead_days} days before the date and ends on the day. Christmas starts 10 days before; Christmas and New Year (from the eve) keep going for 4 days after; Ramadan runs the whole month. If two overlap, the earlier one shows first.`}>
+      <Panel title={<><PartyPopper size={16} /> Season mode</>} info={`Automatic mode starts each festival's moving effects and greeting ${s.lead_days} days before the date and stops them when the day is over. Christmas lights go up on 1 December, but the snow and the greeting wait for the last ${s.lead_days} days. Ramadan keeps its lanterns up for the month. If two overlap, the one whose day comes first is shown.`}>
         <div className="stack">
           <div className="row wrap" style={{ gap: 12 }}>
             <Segmented value={s.season_mode} onChange={(v) => save({ season_mode: v })} options={[{ value: "auto", label: "Automatic" }, { value: "manual", label: "Force a season" }, { value: "off", label: "Off" }]} layoutId="smode" />
-            {s.current_season ? <span className="pill lime"><span className="dot live" /> Live now: {s.current_season.name}{s.current_season.days_left != null ? ` · ${s.current_season.days_left} days to go` : ""}</span> : <span className="pill">Normal look right now</span>}
+            {s.current_season ? <span className="pill lime"><span className="dot live" /> Live now: {s.current_season.name}{s.current_season.phase === "decor" ? " · decorations only" : ""}{s.current_season.days_left != null ? ` · ${countdownLabel(s.current_season)}` : ""}</span> : <span className="pill">Normal look right now</span>}
           </div>
           {s.season_mode === "manual" && (
             <Field label="Season to show"><Select className="select" style={{ maxWidth: 320 }} value={s.manual_season} onChange={(e) => save({ manual_season: e.target.value })}><option value="">Choose…</option>{s.seasons.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</Select></Field>
           )}
           <FestivalApiCheck s={s} onDone={(fc) => setS((x) => ({ ...x, festival_check: fc }))} />
-          <div className="table-wrap">
+          <div className="table-wrap stack-sm">
             <table className="t">
-              <thead><tr><th>Season</th><th>Effect</th><th>Date</th><th className="hide-sm">Override date <Info>Festivals like Onam, Eid and Diwali move every year. Correct the date here if needed. Christmas, New Year, Republic Day, Valentine's Day, Independence Day and Kerala Piravi are always on the same date.</Info></th><th>Enabled</th><th>Greetings <Info>Festival mails go out automatically at 12:05 AM on the festival day: a personal wish for each staff member, then one festive message for players who completed a booking in the last 2 months. The count shows who would get them right now; anyone already greeted this year is skipped.</Info></th></tr></thead>
+              <thead><tr><th>Season</th><th>Effect</th><th>Date</th><th>Override date <Info>Festivals like Onam, Eid and Diwali move every year. Correct the date here if needed. Christmas, New Year, Republic Day, Valentine's Day, Independence Day and Kerala Piravi are always on the same date.</Info></th><th>Enabled</th><th>Greetings <Info>Festival mails go out automatically at 12:05 AM on the festival day: a personal wish for each staff member, then one festive message for players who completed a booking in the last 2 months. The count shows who would get them right now; anyone already greeted this year is skipped.</Info></th></tr></thead>
               <tbody>{s.seasons.map((x) => {
-                const cal = s.calendar.find((c) => c.key === x.key);
+                const cal = s.calendar.find((c) => c.key === x.key), on = !s.disabled_seasons.includes(x.key);
                 return (
                   <tr key={x.key}>
-                    <td><b>{x.name}</b><div className="hint" style={{ maxWidth: 280 }}>{x.greeting}</div></td>
-                    <td><span className="pill ice">{x.effect}</span></td>
-                    <td className="hint">
+                    <td className="t-main"><b>{x.name}</b><div className="hint" style={{ maxWidth: 280 }}>{x.greeting}</div></td>
+                    <td data-l="Effect"><span className="pill ice">{x.effect}</span><a className="season-look" href={`/?season=${x.key}`} target="_blank" rel="noopener" title={`See ${x.name} on the website. Only that tab changes.`}><Eye size={14} aria-hidden="true" /> Preview</a></td>
+                    <td data-l="Date" className="hint">
                       {cal ? `${fmtDate(cal.date)} (from ${fmtDate(cal.starts)})` : x.key === "annual_function" ? "Set below" : "—"}
+                      {cal?.decor_starts && <div>Decorations from {fmtDate(cal.decor_starts)}</div>}
+                      {cal?.decor_ends && <div>Decorations until {fmtDate(cal.decor_ends)}</div>}
                       <DateCheck check={cal && s.festival_check?.results?.[cal.date.slice(0, 4)]?.[x.key]} busy={busy}
                         onUse={(d) => save({ season_dates: { ...s.season_dates, [x.key]: d } })} />
                     </td>
-                    <td className="hide-sm">{x.fixed
+                    <td data-l="Change date" className={x.fixed || x.key === "annual_function" ? "hide-sm" : undefined}>{x.fixed
                       ? <span className="pill">Fixed date</span>
                       : x.key === "annual_function" ? <span className="hint">Set below</span>
                       : <DateOverride cal={cal} value={cal?.source === "override" ? s.season_dates[x.key] : ""} name={x.name} busy={busy}
                           onSave={(v) => save({ season_dates: { ...s.season_dates, [x.key]: v } })} />}</td>
-                    <td><input type="checkbox" style={{ width: 18, height: 18, accentColor: "var(--mint)" }} checked={!s.disabled_seasons.includes(x.key)} onChange={() => toggleSeason(x.key)} aria-label={`Enable ${x.name}`} /></td>
-                    <td><GreetingSend season={x} count={greetCounts?.[x.key]} loading={!greetCounts} onSent={loadGreetCounts} /></td>
+                    <td className="t-end"><label className="check season-on"><input type="checkbox" checked={on} onChange={() => toggleSeason(x.key)} aria-label={`Enable ${x.name}`} /><span className="show-sm" aria-hidden="true">{on ? "On" : "Off"}</span></label></td>
+                    <td data-l="Greetings"><GreetingSend season={x} count={greetCounts?.[x.key]} loading={!greetCounts} onSent={loadGreetCounts} /></td>
                   </tr>
                 );
               })}</tbody>
@@ -1110,7 +1115,7 @@ function DateOverride({ cal, value, name, busy, onSave }) {
   const shown = value || cal.date;
   return (
     <div className="row" style={{ gap: 6 }}>
-      <input key={shown} type="date" className="input" style={{ height: 34, width: 160 }} defaultValue={shown}
+      <input key={shown} type="date" className="input date-sm" defaultValue={shown}
         min={cal.min || undefined} max={cal.max || undefined} aria-label={`Override date for ${name}`}
         title={cal.auto_date ? `Automatic date: ${fmtDate(cal.auto_date)}` : undefined}
         onBlur={(e) => { const v = e.target.value; if (v && v !== shown) onSave(v === cal.auto_date ? "" : v); }} />
@@ -1184,7 +1189,7 @@ function GreetingSend({ season, count, loading, onSent }) {
   };
   const nobody = count && !count.staff && !count.customers;
   return (
-    <div className="row" style={{ gap: 10, justifyContent: "space-between", minWidth: 210 }}>
+    <div className="row greet-send">
       <span className="hint" style={{ whiteSpace: "nowrap" }}>
         {loading ? "Counting…" : count ? <><b>{count.staff}</b> staff · <b>{count.customers}</b> players{count.skipped ? <><br />{count.skipped} already greeted</> : null}</> : "—"}
       </span>

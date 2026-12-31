@@ -1,5 +1,5 @@
 export const inr = (v, digits = 0) =>
-  "₹" + Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  (Number(v) < 0 ? "−₹" : "₹") + Math.abs(Number(v) || 0).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const pad = (n) => String(n).padStart(2, "0");
 
@@ -78,8 +78,11 @@ export function openStatus(site, now = new Date()) {
   const open = o < c ? h >= o && h < c : h >= o || h < c;
   if (open) return { state: "open", label: "Open now", short: "Open now", detail: `till ${fmtHour(c)}` };
   const later = o < c ? h < o : h >= c && h < o;
-  return { state: "later", label: `Opens ${later ? "today" : "tomorrow"} at ${fmtHour(o)}`, short: `Opens ${fmtHour(o)}`, detail: later ? `today · till ${fmtHour(c)}` : `tomorrow · ${fmtHour(o)} – ${fmtHour(c)}` };
+  return { state: "later", label: `Opens ${later ? "today" : "tomorrow"} at ${fmtHour(o)}`, short: `Opens ${fmtHour(o)}`, till: `till ${fmtHour(c)}`, detail: later ? `today · till ${fmtHour(c)}` : `tomorrow · ${fmtHour(o)} – ${fmtHour(c)}` };
 }
+
+/** 1 -> "1 seat", 3 -> "3 seats". */
+export const plural = (n, one, many = `${one}s`) => `${n ?? 0} ${Number(n) === 1 ? one : many}`;
 
 /** Session length: 30 -> "30 min", 60 -> "1 hr", 90 -> "1 hr 30 min", 120 -> "2 hrs". */
 export function fmtMinutes(min) {

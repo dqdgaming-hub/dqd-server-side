@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, BellRing, Cake, ChevronDown, ChevronRight, Coins, Compass, Ellipsis, Paperclip, Grid2x2, Home, LogOut, MessageCircle, Moon, Search, Sun, UserRoundPen, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, download } from "../lib/api";
 import { timeAgo } from "../lib/format";
@@ -8,6 +8,7 @@ import { CONTACT, whatsappLink } from "../lib/constants";
 import { useAuth, useTheme } from "../lib/context";
 import { keyboardOpen, subscribeKeyboard } from "../lib/keyboard";
 import { replayTour } from "../lib/tour";
+import { useScrolled } from "../lib/view";
 import { SeasonBanner, SeasonEffectsToggle } from "./Season";
 import { Avatar, Info, Logo, Modal } from "./ui";
 import PageHelp from "./PageHelp";
@@ -300,15 +301,8 @@ export default function DashShell({ items, label, audience = "user" }) {
   const nav = useNavigate();
   const admin = audience === "admin";
   const birthdays = useStaffBirthdays(admin);
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => {
-    // glass title bar only once content scrolls underneath (passive listener, boolean state)
-    const f = () => setStuck(window.scrollY > 8);
-    f();
-    window.addEventListener("scroll", f, { passive: true });
-    return () => window.removeEventListener("scroll", f);
-  }, []);
-  useEffect(() => { setMore(false); window.scrollTo(0, 0); }, [loc.pathname]);
+  const [mark, stuck] = useScrolled(); // the title bar gets a background once content scrolls underneath
+  useLayoutEffect(() => { setMore(false); window.scrollTo({ top: 0, behavior: "instant" }); }, [loc.pathname]);
   const groups = items.reduce((acc, it) => { (acc[it.group || ""] ||= []).push(it); return acc; }, {});
   const current = items.find((i) => isActive(i, loc.pathname));
   const named = Object.keys(groups).some(Boolean);
@@ -333,6 +327,7 @@ export default function DashShell({ items, label, audience = "user" }) {
 
   return (
     <div className={`dash dash-${audience}`}>
+      <i ref={mark} className="top-mark" aria-hidden="true" />
       <aside className="dash-side hide-sm" data-tour="nav">
         <div className="stack" style={{ gap: 4, height: "100%" }}>
           <Link to="/" className="dash-brand"><Logo size={32} /></Link>
@@ -438,12 +433,8 @@ export default function DashShell({ items, label, audience = "user" }) {
           </div>
         </header>
 
-        <SeasonBanner audience={audience} />
-        <AnimatePresence mode="wait">
-          <motion.div key={loc.pathname} className="dash-content" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
-            <Outlet />
-          </motion.div>
-        </AnimatePresence>
+        {loc.pathname !== "/dashboard/book" && <SeasonBanner audience={audience} />}
+        <div key={loc.pathname} className="dash-content page"><Outlet /></div>
       </div>
 
       {/* phone: bottom menu bar (slides away while the on-screen keyboard is open, so it never covers a field) */}
