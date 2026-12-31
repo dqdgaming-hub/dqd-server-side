@@ -70,18 +70,30 @@
 		max_size 1MB
 	}
 
-	# REST API, live café WebSocket (/api/ws/live), share previews and the sitemap
-	reverse_proxy backend:8000 {
+	# REST API, live café WebSocket (/api/ws/live), share previews and the sitemap.
+	# API_UPSTREAMS lists every API server (docker-compose.prod.yml); usually that is just this machine's.
+	reverse_proxy {$API_UPSTREAMS:backend:8000} {
 		# Caddy replaces any client-sent X-Forwarded-For with the real client IP (Django: NUM_PROXIES=1).
 		header_up X-Forwarded-Proto {scheme}
+
+		# Load balancing: whoever has the fewest open requests gets the next one.
+		lb_policy least_conn
+		# While a server restarts, wait for it or take another one instead of answering 502. Only requests that never
+		# reached a server (and plain reads) are sent again, so nothing is booked twice.
+		lb_try_duration 15s
+		lb_try_interval 250ms
+		# Leave a server alone when it doesn't pick up...
+		fail_duration 5s
+		max_fails 3
+		# ...or doesn't say it is well. (Django only answers to its own name, so the check has to use it.)
 		health_uri /api/health
+		health_headers {
+			Host {$API_DOMAIN}
+		}
 		health_interval 15s
 		health_timeout 5s
-		# Keep trying for a few seconds while the backend restarts (rolling deploy), instead of an instant 502.
-		lb_try_duration 10s
-		lb_try_interval 250ms
 		transport http {
-			dial_timeout 5s
+			dial_timeout 3s
 			response_header_timeout 90s
 			keepalive 90s
 			keepalive_idle_conns 64

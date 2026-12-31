@@ -7,13 +7,13 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import BookingFlow from "../../booking/BookingFlow";
+import StaffBooking from "../../booking/StaffBooking";
 import { Stat } from "../../components/DashShell";
 import { Avatar, Button, Empty, Expandable, Field, Info, Modal, Segmented, Skeleton, SkeletonTable, StatusPill } from "../../components/ui";
 import { api, download } from "../../lib/api";
 import { useAuth, useToast } from "../../lib/context";
 import { useConfirm } from "../../components/Dialogs";
-import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL, timeAgo } from "../../lib/format";
+import { clean, fmtDate, fmtDateTime, fmtTime, inr, KIND_LABEL, plural, timeAgo } from "../../lib/format";
 import { useSeo } from "../../lib/seo";
 import { EmailUsageCard, useEmailUsage } from "../../components/EmailQuota";
 import PersonDetail, { DeviceIcon, deviceText } from "./PersonDetail";
@@ -122,14 +122,14 @@ export function AdminDashboard() {
           info={<InfoText what="New bookings created (website, WhatsApp, desk), any status, compared with the 7 days before." when="Last 7 days, by the day the booking was made" source="Bookings" />} />
         <Stat icon={MonitorPlay} label="Occupancy today" value={`${k.occupancy_today}%`} hint={`${k.active_screens} active screens`} tone="lime" i={3}
           info={<InfoText what="Hours booked on screens today divided by the hours all active screens are open." when="Today's opening hours" source="Bookings and Screens & spaces" />} />
-        {show.finance && <Stat icon={IndianRupee} label="Revenue this month" value={inr(k.month_revenue)} hint={`${k.month_bookings} bookings`} tone="mint" i={4}
+        {show.finance && <Stat icon={IndianRupee} label="Revenue this month" value={inr(k.month_revenue)} hint={plural(k.month_bookings, "booking")} tone="mint" i={4}
           info={<InfoText what="Money taken for paid bookings: the amount staff entered, otherwise the booking total." when="This calendar month, by play date" source="Paid bookings (Revenue & expenses has the full picture)" />} />}
         {show.users && <Stat icon={UserPlus} label="New sign-ups, 7 days" value={d.signups.d7} hint={`${num(d.signups.total)} players in total`} i={5}
           info={<InfoText what="Player accounts created, with email or Google." when="Last 7 days" source="Customer accounts" />} />}
         {show.visitors && <Stat icon={Radio} label="Visitors on the site now" value={d.traffic.online_now} hint={`${d.traffic.visitors_today} today · ${d.traffic.visitors_7d} in 7 days`} tone="success" i={6}
           info={<InfoText what="Browsers that opened a page recently. Only visitors who accepted tracking on the cookie banner are counted." when={`Last ${d.traffic.online_window_minutes} minutes`} source="Website visitors" />} />}
         {show.leads && <Stat icon={MessageCircle} label="WhatsApp leads, 7 days" value={d.leads.d7} hint={`${d.leads.waiting} waiting · ${pct(d.leads.conversion_30d)} confirmed (30d)`} tone="warn" i={7}
-          info={<InfoText what="People who pressed “Book on WhatsApp” without an account. Conversion = confirmed ÷ all leads in 30 days." when="Last 7 days (conversion: 30 days)" source="WhatsApp bookings" />} />}
+          info={<InfoText what="People who sent a booking request on WhatsApp without an account. Conversion = confirmed ÷ all leads in 30 days." when="Last 7 days (conversion: 30 days)" source="WhatsApp bookings" />} />}
       </div>
 
       {(can("users") || can("visitors")) && <OnlineNow />}
@@ -223,7 +223,7 @@ export function AdminDashboard() {
         )}
         {show.leads && (
           <Panel title={<><MessageCircle size={16} /> WhatsApp bookings</>} action={<Link to="/admin/leads" className="btn sm ghost">Open</Link>}
-            info={<InfoText what="“Book on WhatsApp” requests from people without an account, and how many staff confirmed. Conversion = confirmed ÷ all requests." when="Last 7 and 30 days; chart: last 14 days" source="WhatsApp bookings" />}>
+            info={<InfoText what="Booking requests on WhatsApp from people without an account, and how many staff confirmed. Conversion = confirmed ÷ all requests." when="Last 7 and 30 days; chart: last 14 days" source="WhatsApp bookings" />}>
             <div className="kv-grid" style={{ marginBottom: 10 }}>
               {[["7 days", d.leads.d7], ["30 days", d.leads.d30], ["Waiting", d.leads.waiting], ["Confirmed (30d)", d.leads.confirmed_30d], ["Rejected (30d)", d.leads.rejected_30d]].map(([l, v]) => (
                 <div key={l} className="kv"><span className="hint">{l}</span><b className="mono">{num(v)}</b></div>
@@ -480,18 +480,18 @@ export function AdminBookings() {
         {(date || kind || q) && <button className="btn ghost" onClick={() => { setDate(""); setKind(""); setQ(""); }}><RefreshCcw size={15} /> Reset</button>}
       </div>
       {!data ? <SkeletonTable rows={6} cols={4} /> : !data.results.length ? <Empty icon="CalendarSearch" title="No bookings match">Try another filter, or create a booking for a walk-in.</Empty> : (
-        <div className="table-wrap">
+        <div className="table-wrap stack-sm">
           <table className="t">
-            <thead><tr><th>Booking</th><th>Customer</th><th className="hide-sm">When</th><th className="hide-sm">Players</th><th>Total</th><th>Status</th></tr></thead>
+            <thead><tr><th>Booking</th><th>Customer</th><th>When</th><th>Players</th><th>Total</th><th>Status</th></tr></thead>
             <tbody>
               {data.results.map((b) => (
                 <tr key={b.id} className="click" onClick={() => setParams({ focus: b.code })}>
-                  <td><b>{clean(b.item_title)}</b><div className="hint mono">{b.code} · {KIND_LABEL[b.kind]}</div></td>
-                  <td>{b.customer_name}<div className="hint">{b.customer_phone}</div></td>
-                  <td className="hide-sm">{fmtDate(b.start_at)}<div className="hint">{fmtTime(b.start_at)} – {fmtTime(b.end_at)}</div></td>
-                  <td className="hide-sm">{b.players}</td>
-                  <td className="mono">{inr(b.payment_status === "paid" ? (b.amount_paid ?? b.total) : b.total)}<div className="hint">{b.payment_status}</div></td>
-                  <td><StatusPill status={b.status} /></td>
+                  <td className="t-main"><b>{clean(b.item_title)}</b><div className="hint mono">{b.code} · {KIND_LABEL[b.kind]}</div></td>
+                  <td data-l="Customer">{b.customer_name}<div className="hint">{b.customer_phone}</div></td>
+                  <td data-l="When">{fmtDate(b.start_at)}<div className="hint">{fmtTime(b.start_at)} – {fmtTime(b.end_at)}</div></td>
+                  <td data-l="Players">{b.players}</td>
+                  <td data-l="Total" className="mono">{inr(b.payment_status === "paid" ? (b.amount_paid ?? b.total) : b.total)}<div className="hint">{b.payment_status}</div></td>
+                  <td className="t-end"><StatusPill status={b.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -507,7 +507,7 @@ export function AdminBookings() {
       )}
       <BookingDetail code={focus} onClose={() => setParams({})} onChanged={load} />
       <Modal open={creating} onClose={() => setCreating(false)} wide title="New booking" subtitle="For a customer or a walk-in guest." icon={<Plus size={18} />}>
-        {creating && <BookingFlow mode="admin" onDone={() => { load(); }} />}
+        {creating && <StaffBooking onDone={() => { load(); }} />}
       </Modal>
     </div>
   );
@@ -558,7 +558,7 @@ export function AdminScanner() {
         <div style={{ position: "relative", borderRadius: 20, overflow: "hidden", background: "#000", aspectRatio: "1/1", maxWidth: 420, margin: "0 auto" }}>
           <div id="qr-reader" style={{ width: "100%", height: "100%" }} />
           {!on && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#B8B8C9", textAlign: "center", padding: 20 }}><div><Camera size={40} /><p style={{ marginTop: 8 }}>Camera is off</p></div></div>}
-          {on && <motion.div animate={{ top: ["12%", "84%", "12%"] }} transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }} style={{ position: "absolute", left: "12%", right: "12%", height: 3, background: "var(--mint)", boxShadow: "0 0 18px var(--mint)" }} />}
+          {on && <div className="scan-line" aria-hidden="true" />}
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: 14 }}>
           {on ? <button className="btn" onClick={stop}><CameraOff size={16} /> Stop camera</button> : <button className="btn primary" onClick={start}><Camera size={16} /> Start camera</button>}
@@ -603,7 +603,7 @@ function DashEmailUsage() {
       <EmailUsageCard usage={data} />
       {data.recent?.length > 0 && (
         <details className="eq-recent">
-          <summary>Last {data.recent.length} emails</summary>
+          <summary>Last {plural(data.recent.length, "email")}</summary>
           <ul>{data.recent.map((e, i) => <li key={i}><span className={`eq-dot ${e.status}`} />{e.subject || e.template}<small>{e.to} · {e.status} · {new Date(e.created_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small></li>)}</ul>
         </details>
       )}

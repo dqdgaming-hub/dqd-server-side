@@ -1,13 +1,14 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clapperboard, Clock, LayoutGrid, ListTree, MessageCircle, Package, Share2, Sofa, Trophy, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clapperboard, Clock, LayoutGrid, ListTree, Package, Share2, Sofa, Trophy, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ComboCard, EventCard, GameCard, HappyHourCard, HappyHourTimeline, SpaceActions, SpaceCard, TheatreDisclaimer, useBooker } from "../../components/Cards";
+import { CardActions, ComboCard, EventCard, GameCard, HappyHourCard, HappyHourTimeline, SpaceCard, TheatreDisclaimer, useBooker } from "../../components/Cards";
 import { Empty, FallbackImg, fallbackImage, ItemArt, LucideIcon, SectionHead, Segmented, Skeleton, SkeletonCards } from "../../components/ui";
 import { api } from "../../lib/api";
 import { BOOKING_MAX_PLAYERS, HOURS } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
 import { clean, fmtDate, fmtMinutes, fmtTime, hourLabel, inr, KIND_LABEL } from "../../lib/format";
+import { knownItems, lastHome, useHome } from "../../lib/home";
 import { breadcrumbLd, eventLd, itemLd, itemListLd, pageMeta, trailFor, useSeo } from "../../lib/seo";
 import { detailMeta, KIND_LIST, PAGES } from "../../lib/seoData";
 import { ExploreLinks } from "../../components/VisitInfo";
@@ -17,9 +18,9 @@ import NotFound from "./NotFound";
 // Page heading and intro per catalogue. Search titles and descriptions live in lib/seoData.js (PAGES).
 const META = {
   game: { noun: "games", eyebrow: "Play in Kadavanthra, Kochi", head: "Games & gaming setups", sub: "PS5, VR, racing sims, PC and tabletop, all in one lounge. Prices are per player, per hour." },
-  event: { noun: "events", eyebrow: "Compete", head: "Gaming events & tournaments", sub: "Esports cups, game nights and community events in Kochi. Limited seats, live screens and prizes worth playing for." },
-  combo: { noun: "combo packs", eyebrow: "Bundles", head: "Combo packs for groups", sub: "Bundled hours, snacks and perks at a better price, for squads, birthday parties, dates and team outings." },
-  space: { noun: "screening spaces", eyebrow: "Watch together", head: "Private screening space", sub: "Rent the whole room by the hour and watch what you like — live sports, movies or series on your own accounts. Book on WhatsApp." },
+  event: { noun: "events", head: "Gaming events & tournaments", sub: "Esports cups, game nights and community events in Kochi. Limited seats, live screens and prizes worth playing for." },
+  combo: { noun: "combo packs", head: "Combo packs for groups", sub: "Bundled hours, snacks and perks at a better price, for squads, birthday parties, dates and team outings." },
+  space: { noun: "screening spaces", head: "Private screening space", sub: "Rent the whole room by the hour and watch what you like — live sports, movies or series on your own accounts. Book on WhatsApp." },
 };
 
 /** Games grouped by category: one collapsible row per category; open a row to see its games (each card has
@@ -66,10 +67,19 @@ function GameCategories({ items, cats, booker, open, setOpen }) {
   );
 }
 
+const inUse = (cats) => (cats || []).filter((c) => c.games_count);
+/** The category that is open at first: the one from the link (?category=ps5), else the first one with games. */
+const openFirst = ({ items, cats }, slug) => {
+  const c = cats.find((x) => x.slug === slug) || cats.find((x) => items?.some((g) => g.category === x.id));
+  return c ? [c.slug] : [];
+};
+
 export function CatalogPage({ kind }) {
-  const [items, setItems] = useState(null);
-  const [cats, setCats] = useState([]);
   const [params, setParams] = useSearchParams();
+  const catSlug = params.get("category");
+  const [data, setData] = useState(() => ({ items: knownItems(kind), cats: kind === "game" ? inUse(lastHome()?.categories) : [] })); // what we know already, at once
+  const { items, cats } = data;
+  const [open, setOpen] = useState(() => openFirst(data, catSlug));
   const booker = useBooker();
   const m = META[kind];
   const path = KIND_LIST[kind];
@@ -79,23 +89,28 @@ export function CatalogPage({ kind }) {
     jsonLd: [breadcrumbLd(trailFor(path)), ...(items?.length ? (kind === "event" ? items.map((e) => eventLd(e, site)) : [itemListLd(kind, items)]) : [])],
   });
   useEffect(() => {
-    setItems(null);
-    api.get(`/catalog/${kind}`).then((r) => setItems(r.data)).catch(() => setItems([]));
-    if (kind === "game") api.get("/categories").then((r) => setCats(r.data.filter((c) => c.games_count))).catch(() => {});
-  }, [kind]);
-  const catSlug = params.get("category");
+    let here = true;
+    Promise.all([ // games and their categories together, so the list is drawn once and nothing moves
+      api.get(`/catalog/${kind}`).then((r) => r.data).catch(() => items || []),
+      kind === "game" ? api.get("/categories").then((r) => inUse(r.data)).catch(() => cats) : [],
+    ]).then(([now, groups]) => {
+      if (!here) return;
+      const next = { items: now, cats: groups };
+      if (!items) setOpen(openFirst(next, catSlug));
+      setData(next);
+    });
+    return () => { here = false; };
+  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const cat = cats.find((c) => c.slug === catSlug);
   const list = (items || []).filter((g) => !cat || g.category === cat.id);
   const [view, setView] = useState("categories");
-  const [open, setOpen] = useState([]);
-  // open the category from the link (?category=ps5) — or the first one — once data is in
+  // a link to one category (?category=ps5): open it and go there
   useEffect(() => {
-    if (kind !== "game" || !items || !cats.length) return;
-    const first = cats.find((c) => items.some((g) => g.category === c.id));
-    const want = catSlug && cats.some((c) => c.slug === catSlug) ? catSlug : first?.slug;
-    setOpen(want ? [want] : []);
-    if (catSlug) setTimeout(() => document.getElementById(`cat-${catSlug}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
-  }, [kind, items, cats, catSlug]);
+    if (!cat) return undefined;
+    setOpen((o) => (o.includes(cat.slug) ? o : [cat.slug]));
+    const t = setTimeout(() => document.getElementById(`cat-${cat.slug}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+    return () => clearTimeout(t);
+  }, [cat?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
   const usedCats = cats.filter((c) => (items || []).some((g) => g.category === c.id));
   const allOpen = usedCats.length > 0 && usedCats.every((c) => open.includes(c.slug));
   const grid = kind === "event" ? "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" : "repeat(auto-fill, minmax(min(100%, 280px), 1fr))";
@@ -128,14 +143,14 @@ export function CatalogPage({ kind }) {
       ) : !list.length ? (
         <Empty icon={kind === "event" ? "CalendarX" : "Gamepad2"} title={`No ${m.noun} right now`}>New ones drop often — follow us on WhatsApp or check back soon.</Empty>
       ) : (
-        <motion.div layout className="grid" style={{ gridTemplateColumns: grid, gap: 20 }}>
+        <div className="grid" style={{ gridTemplateColumns: grid, gap: 20 }}>
           {list.map((it, i) =>
             kind === "game" ? <GameCard key={it.id} g={it} booker={booker} i={i} />
               : kind === "event" ? <EventCard key={it.id} e={it} booker={booker} />
               : kind === "combo" ? <ComboCard key={it.id} c={it} booker={booker} i={i} />
               : <SpaceCard key={it.id} s={it} booker={booker} i={i} />
           )}
-        </motion.div>
+        </div>
       )}
       {kind === "space" && items?.length > 0 && <TheatreDisclaimer />}
       <ExploreLinks exclude={path} />
@@ -145,13 +160,12 @@ export function CatalogPage({ kind }) {
 }
 
 export function HappyHoursPage() {
-  const [data, setData] = useState(null);
+  const data = useHome()?.happy_hours;
   const { site } = useSite() || {};
   useSeo({ ...pageMeta("/happy-hours"), jsonLd: breadcrumbLd(trailFor("/happy-hours")) });
-  useEffect(() => { api.get("/home").then((r) => setData(r.data.happy_hours)).catch(() => setData([])); }, []);
   return (
     <section className="container" style={{ paddingTop: 30 }}>
-      <SectionHead page eyebrow="Save more" title="Happy hours" sub="Book a slot inside these windows and the discount is applied automatically — no codes." />
+      <SectionHead page title="Happy hours" sub="Book a slot inside these hours and the discount comes off by itself. No codes." />
       {!data ? <SkeletonCards count={3} min={280} art={false} /> : !data.length ? <Empty icon="Clock" title="No happy hours right now" /> : (
         <>
           <div className="card" style={{ padding: 20, marginBottom: 18 }}><HappyHourTimeline items={data} open={site?.open_hour ?? HOURS.open} close={site?.close_hour ?? HOURS.close} /></div>
@@ -165,11 +179,15 @@ export function HappyHoursPage() {
 
 export function DetailPage({ kind }) {
   const { id } = useParams();
-  const [item, setItem] = useState(undefined);
+  const known = () => knownItems(kind)?.find((x) => x.id === id);
+  const [item, setItem] = useState(known); // undefined: still loading, null: doesn't exist (any more)
   const booker = useBooker();
   const { user } = useAuth();
   const { site } = useSite() || {};
-  useEffect(() => { setItem(undefined); api.get(`/catalog/${kind}/${id}`).then((r) => setItem(r.data)).catch(() => setItem(null)); }, [kind, id]);
+  useEffect(() => {
+    setItem(known);
+    api.get(`/catalog/${kind}/${id}`).then((r) => setItem(r.data)).catch((e) => setItem((x) => (e.response || !x ? null : x)));
+  }, [kind, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (item?.id) trackItemView(kind, item.id); }, [kind, item?.id]); // admin view counts (after cookie consent only)
   const title = item ? clean(item.title || item.name) : "";
   const back = KIND_LIST[kind];
@@ -222,21 +240,18 @@ export function DetailPage({ kind }) {
             {kind === "space" ? (
               <div style={{ maxWidth: 460 }}>
                 <span style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 800 }}>{price}</span>
-                <SpaceActions s={item} booker={booker} />
+                <CardActions kind="space" item={item} booker={booker} primary="Book the room" />
                 <TheatreDisclaimer />
               </div>
             ) : (
             <div className="row wrap" style={{ gap: 10 }}>
               <span style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 800, marginRight: 8 }}>{price}</span>
-              {user?.role === "user" ? (
-                <button className="btn primary lg" onClick={() => booker.open(kind, item)}>Book now</button>
-              ) : (
-                <button className="btn primary lg" onClick={() => booker.open(kind, item, { guest: true })}><MessageCircle size={18} /> Book without sign in</button>
-              )}
+              {kind === "event" && item.seats_left <= 0 ? <button className="btn lg" disabled>Sold out</button>
+                : <Link className="btn primary lg" to={booker.to(kind, item)}>Book now <ArrowRight size={18} className="arrow" /></Link>}
               <button className="btn lg" onClick={() => booker.share(kind, item)}><Share2 size={17} /> Share</button>
             </div>
             )}
-            {!user && kind !== "space" && <p className="hint" style={{ marginTop: 12 }}><Link to="/login" style={{ color: "var(--ice)" }}>Sign in</Link> for instant e-tickets and loyalty points.</p>}
+            {!user && kind !== "space" && <p className="hint" style={{ marginTop: 12 }}>No account needed. <Link to="/login" style={{ color: "var(--ice)" }}>Sign in</Link> if you'd like e-tickets and loyalty points.</p>}
           </motion.div>
         </div>
       )}

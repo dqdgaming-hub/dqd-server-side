@@ -428,19 +428,19 @@ export const CRUD = {
 /** `canManage(u)` false hides Update / Suspend / Delete for that row; `moreActions(u)` adds buttons before them. */
 function PeopleTable({ rows, onView, onEdit, onToggle, onDelete, onUnlock, extra, canManage = () => true, moreActions, iconOnlyActions = false }) {
   return (
-    <div className="table-wrap">
+    <div className="table-wrap stack-sm">
       <table className="t people-t">
-        <thead><tr><th>Person</th><th className="hide-sm">Mobile</th><th className="hide-sm">Joined</th>{extra?.head}<th>Status</th><th className="t-actions">Actions</th></tr></thead>
+        <thead><tr><th>Person</th><th>Mobile</th><th className="hide-sm">Joined</th>{extra?.head}<th>Status</th><th className="t-actions">Actions</th></tr></thead>
         <tbody>
           {rows.map((u) => {
             const locked = u.hard_locked || (u.locked_until && new Date(u.locked_until) > new Date());
             return (
               <tr key={u.id} className="click" onClick={() => onView(u)}>
-                <td><div className="row"><Avatar user={u} size={36} /><div style={{ minWidth: 0 }}><b>{u.full_name}</b><div className="hint">{u.email || "No email"}</div></div></div></td>
-                <td className="hide-sm">{u.phone || "—"}</td>
+                <td className="t-main"><div className="row"><Avatar user={u} size={36} /><div style={{ minWidth: 0 }}><b>{u.full_name}</b><div className="hint">{u.email || "No email"}</div></div></div></td>
+                <td data-l="Mobile">{u.phone || "—"}</td>
                 <td className="hide-sm">{fmtDate(u.created_at, { day: "numeric", month: "short", year: "numeric" })}</td>
                 {extra?.cell(u)}
-                <td>
+                <td className="t-end">
                   <div className="row wrap" style={{ gap: 4 }}>
                     <StatusPill status={u.status} />
                     {u.hard_locked && <span className="pill danger"><Lock size={11} /> Locked</span>}
@@ -661,8 +661,8 @@ export function AdminStaff() {
           moreActions={(u) => isMe(u)
             ? <span className="pill" title="Change your own details from My profile. Another super admin can change your role.">You</span>
             : roleButton(u)}
-          extra={{ head: <th className="hide-sm">Access</th>, cell: (u) => (
-            <td className="hide-sm">
+          extra={{ head: <th>Access</th>, cell: (u) => (
+            <td data-l="Access">
               <div className="stack" style={{ gap: 6, alignItems: "flex-start" }}>
                 {isSuper(u)
                   ? <span className="pill lime" title="Full access to every section"><Crown size={12} /> Super Admin</span>

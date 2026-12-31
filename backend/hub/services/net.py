@@ -15,7 +15,11 @@ def client_ip(request):
 
 
 def device_info(request):
-    ua_string = request.META.get("HTTP_USER_AGENT", "")[:1000]
+    return device_of(request.META.get("HTTP_USER_AGENT", ""))
+
+
+def device_of(user_agent):
+    ua_string = user_agent[:1000]
     ua = parse(ua_string)
     if ua.is_bot:
         dtype = "bot"

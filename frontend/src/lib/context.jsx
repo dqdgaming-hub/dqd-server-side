@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, healthBus, tokens } from "./api";
 import { LIMITS } from "./constants";
+import { previewKey } from "./season";
 
 /* ───────────── theme ───────────── */
 const ThemeCtx = createContext(null);
@@ -101,36 +102,67 @@ export function SiteProvider({ children }) {
   const [site, setSite] = useState(null);
   const [down, setDown] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const asking = useRef(false);
+
+  /** One lost request is not an outage (weak signal, an ad blocker): ask the server twice before showing the "short break" page. */
+  const verify = useCallback(async () => {
+    if (asking.current || navigator.onLine === false) return;
+    asking.current = true;
+    let alive = false;
+    for (let i = 0; i < 2 && !alive; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1500));
+      try { await api.get("/health", { timeout: 8000, silent: true, probe: true }); alive = true; } catch (e) { alive = !!e.response && e.response.status < 500; }
+    }
+    asking.current = false;
+    setDown(!alive && navigator.onLine !== false);
+  }, []);
 
   const load = useCallback(async () => {
     setChecking(true);
     try {
-      await api.get("/health", { timeout: 6000, silent: true });
-      const r = await api.get("/site", { silent: true });
+      const r = await api.get("/site", { silent: true, probe: true });
       setSite(r.data);
       setDown(false);
       return true;
     } catch (e) {
-      if (!e.response || e.response.status >= 500) setDown(true);
+      if (!e.response || e.response.status >= 500) await verify();
       return false;
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [verify]);
 
   useEffect(() => {
     load();
-    const d = () => setDown(true);
-    const u = () => setDown(false);
-    healthBus.addEventListener("down", d);
-    healthBus.addEventListener("up", u);
-    return () => { healthBus.removeEventListener("down", d); healthBus.removeEventListener("up", u); };
-  }, [load]);
+    const up = () => setDown(false);
+    const lost = () => setOffline(true);
+    const back = () => { setOffline(false); load(); };
+    healthBus.addEventListener("trouble", verify);
+    healthBus.addEventListener("up", up);
+    window.addEventListener("offline", lost);
+    window.addEventListener("online", back);
+    return () => {
+      healthBus.removeEventListener("trouble", verify);
+      healthBus.removeEventListener("up", up);
+      window.removeEventListener("offline", lost);
+      window.removeEventListener("online", back);
+    };
+  }, [load, verify]);
 
   // keep the live open/closed status and season fresh while the tab is visible
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) api.get("/site", { silent: true }).then((r) => setSite(r.data)).catch(() => {}); }, 120000);
     return () => clearInterval(t);
+  }, []);
+
+  // ?season=onam: look at a festival early. Only this tab changes; ?season=off (or closing the tab) goes back.
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    let store = null;
+    try { store = window.sessionStorage; } catch { /* storage blocked */ }
+    const key = previewKey(window.location.search, store);
+    if (key) api.get("/season", { params: { preview: key }, silent: true }).then((r) => setPreview(r.data.season)).catch(() => {});
   }, []);
 
   // while down, quietly retry every 15s
@@ -140,6 +172,6 @@ export function SiteProvider({ children }) {
     return () => clearInterval(t);
   }, [down, load]);
 
-  return <SiteCtx.Provider value={{ site, down, checking, retry: load, season: site?.season || null, googleId: site?.google_client_id || "" }}>{children}</SiteCtx.Provider>;
+  return <SiteCtx.Provider value={{ site, down, offline, checking, retry: load, season: preview || site?.season || null, googleId: site?.google_client_id || "" }}>{children}</SiteCtx.Provider>;
 }
 export const useSite = () => useContext(SiteCtx);

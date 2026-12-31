@@ -19,7 +19,7 @@ router.register("finance", admin.FinanceViewSet, basename="admin-finance")
 for view, scope in [(auth.login, "auth"), (auth.login_verify, "auth"), (auth.google_login, "auth"), (auth.signup_start, "otp"),
                     (auth.signup_verify, "auth"), (auth.otp_resend, "otp"), (auth.forgot_password, "otp"),
                     (auth.reset_password, "auth"), (public.guest_lead, "lead"), (member.my_bookings, "booking"),
-                    (public.quote_view, "booking"), (public.feedback, "lead"),
+                    (public.quote_view, "quote"), (public.feedback, "lead"),
                     (auth.email_change_start, "otp"), (auth.email_change_verify, "auth"),
                     (auth.refresh, "refresh"), (public.track_visit, "track"), (public.track_view, "track"), (public.track_error, "crash"),
                     (public.reviews_qr_pdf_download, "pdf"), (member.ticket, "pdf"), (member.ticket_share, "share")]:

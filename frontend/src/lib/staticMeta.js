@@ -54,6 +54,46 @@ export function headFor(path, site) {
   ].join("\n    ");
 }
 
+/**
+ * What each page asks the API for first (after /site, which every page needs). With these tags in its HTML the browser fetches
+ * the answers while the app itself is still downloading, so games and prices are there when the page appears.
+ * Only answers that are the same for every visitor (lib/shared.js), without parameters.
+ */
+export const FIRST_ANSWERS = {
+  "/": ["home"], "/book": ["home"], "/happy-hours": ["home"], "/games": ["catalog/game", "categories"], "/events": ["catalog/event"],
+  "/combos": ["catalog/combo"], "/spaces": ["catalog/space"], "/menu": ["menu"], "/live": ["live"], "/reviews": ["reviews"],
+};
+
+/** The big picture on a page's first screen, by screen width (the same limits as in the page itself). */
+export const FIRST_PICTURES = { "/": [["/images/live-walk-m.webp", "(max-width: 720px)"], ["/images/live-walk.webp", "(min-width: 721px)"]] };
+
+/** Where the code of the pages is that people often open directly, from Google or a WhatsApp link. The start page is in the main file. */
+export const FIRST_CODE = {
+  "/book": "src/pages/public/BookPage.jsx", "/live": "src/pages/public/LivePage.jsx", "/menu": "src/pages/public/MenuReviews.jsx", "/reviews": "src/pages/public/MenuReviews.jsx",
+  ...Object.fromEntries(["/games", "/events", "/combos", "/spaces", "/happy-hours"].map((p) => [p, "src/pages/public/Catalog.jsx"])),
+  ...Object.fromEntries(["/about", "/contact", "/faq"].map((p) => [p, "src/pages/public/InfoPages.jsx"])),
+};
+
+/** The files a page needs besides those in the app shell, from Vite's manifest. */
+export function filesFor(path, manifest) {
+  const add = (key, seen) => { if (manifest[key] && !seen.has(key)) { seen.add(key); (manifest[key].imports || []).forEach((k) => add(k, seen)); } return seen; };
+  const shell = add("index.html", new Set());
+  return FIRST_CODE[path] ? [...add(FIRST_CODE[path], new Set())].filter((k) => !shell.has(k)).map((k) => `/${manifest[k].file}`) : [];
+}
+
+/**
+ * The tags that let the browser start on all this before the app runs.
+ * `api`: the address the app was built with (VITE_API_URL). Without a path: the app shell for all other routes.
+ */
+export function earlyFor(path, api, manifest = {}) {
+  const answers = api ? [...(FIRST_ANSWERS[path] || []), "site"] : [];
+  return [
+    ...filesFor(path, manifest).map((file) => `<link rel="modulepreload" crossorigin href="${file}" />`),
+    ...answers.map((name) => `<link rel="preload" as="fetch" crossorigin="anonymous" href="${esc(`${api.replace(/\/$/, "")}/${name}`)}" />`),
+    ...(FIRST_PICTURES[path] || []).map(([src, media]) => `<link rel="preload" as="image" href="${src}" media="${media}" />`),
+  ].map((tag) => `${tag}\n    `).join("");
+}
+
 /** Replace the marked SEO block of the built index.html with a page's own tags. */
 export function injectHead(html, head) {
   const a = html.indexOf(SEO_START);

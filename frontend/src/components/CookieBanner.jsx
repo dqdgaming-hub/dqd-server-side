@@ -28,11 +28,10 @@ export default function CookieBanner() {
           initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <div className="cookie-head">
             <span className="cookie-ic" aria-hidden="true"><Cookie size={18} /></span>
-            <h2 id="cookie-title">Cookies & tracking</h2>
+            <h2 id="cookie-title">May we count your visit?</h2>
           </div>
           <p id="cookie-text" className="text-2">
-            We use essential storage to keep you signed in and remember your theme. With your OK we also save a visitor ID
-            to count visits and improve the site. <Link to="/privacy" className="cookie-link">Privacy policy</Link>
+            It needs a visitor ID, saved on this device. Sign-in and theme work either way. <Link to="/privacy" className="cookie-link">Privacy policy</Link>
             {current && <> · You chose: <b>{current === "accepted" ? "Accept" : "Reject"}</b></>}
           </p>
           <div className="cookie-actions">

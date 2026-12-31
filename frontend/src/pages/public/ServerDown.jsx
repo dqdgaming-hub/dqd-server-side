@@ -23,12 +23,12 @@ export default function ServerDown() {
             <motion.div key="wait" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} style={{ textAlign: "center", maxWidth: 520 }}>
               <div style={{ position: "relative", width: 150, height: 150, margin: "0 auto 26px" }}>
                 {[0, 1, 2].map((i) => (
-                  <motion.span key={i} style={{ position: "absolute", inset: i * 18, borderRadius: "50%", border: "2px solid", borderColor: ["var(--ice)", "var(--mint)", "var(--lime)"][i], borderTopColor: "transparent", borderLeftColor: "transparent" }}
-                    animate={{ rotate: i % 2 ? -360 : 360 }} transition={{ duration: 2.4 + i, repeat: Infinity, ease: "linear" }} />
+                  <span key={i} className="loop-ring" style={{ position: "absolute", inset: i * 18, borderRadius: "50%", border: "2px solid", borderColor: ["var(--ice)", "var(--mint)", "var(--lime)"][i], borderTopColor: "transparent", borderLeftColor: "transparent",
+                    animationDuration: `${2.4 + i}s`, animationDirection: i % 2 ? "reverse" : "normal" }} />
                 ))}
-                <motion.div animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 1.6, repeat: Infinity }} style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--mint)" }}>
+                <div className="loop-beat" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--mint)" }}>
                   <Gamepad2 size={42} />
-                </motion.div>
+                </div>
               </div>
               <h1 style={{ fontSize: "clamp(28px, 5vw, 40px)" }}>We're loading the next level…</h1>
               <p className="text-2" style={{ marginTop: 12 }}>Our booking server is taking a short break. We'll reconnect automatically — no need to refresh.</p>

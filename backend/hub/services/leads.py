@@ -34,12 +34,15 @@ def reply_phone(lead):
 
 
 def message(lead, template):
+    from hub.services.booking import duration_label
+
     tpl = TEMPLATES.get(template, TEMPLATES["received"])[1]
+    people = f"{lead.players} {'person' if lead.players == 1 else 'people'}"
     first = (lead.name or (lead.user.full_name if lead.user_id and lead.user else "") or "there").split()[0]
     return tpl.format(name=first, venue=settings.VENUE_NAME, item=lead.item_title,
                       date=f"{lead.date:%a, %d %b}" if lead.date else "your chosen day",
                       time=time_label(lead.time) if lead.time else "your chosen time",
-                      people=f"{lead.players} {'person' if lead.players == 1 else 'people'}", ref=f"L{lead.id}")
+                      people=f"{people}, {duration_label(lead.hours)}" if lead.hours else people, ref=f"L{lead.id}")
 
 
 def replies(lead):

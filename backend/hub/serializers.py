@@ -312,7 +312,7 @@ class BookingSerializer(serializers.ModelSerializer):
     player_list = PlayerSerializer(many=True, read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     user = UserMiniSerializer(read_only=True)
-    hours = serializers.IntegerField(read_only=True)
+    hours = serializers.FloatField(read_only=True)  # half hours count: 1.5
 
     class Meta:
         model = m.Booking
@@ -337,6 +337,8 @@ class BookingRequestSerializer(serializers.Serializer):
     player_list = PlayerSerializer(many=True, required=False)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=500)
     use_points = serializers.BooleanField(required=False, default=False)
+    # Staff only (ignored for customers): book before opening or past closing time.
+    outside_hours = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         if attrs["kind"] != "event" and not attrs.get("date"):

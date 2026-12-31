@@ -1,5 +1,6 @@
 import { FLOOR, STATIONS } from "./layout";
 import { fmtDuration, isService, MAX_GROUP, matchesFilter, sessionSeconds, STATUS, statusLabel, zoneLabel } from "./logic";
+import { THEATRE } from "./walk/plan";
 
 /**
  * Illustrated top-down plan of the café — the 2D view (and the fallback when WebGL isn't available).
@@ -278,9 +279,9 @@ export default function FloorPlan2D({ stations, selected, onSelect, filter = "al
         <rect x={X(-8)} y={Z(0.4)} width="5.4" height="5.1" fill="url(#pl-carpet)" />
         <rect x={X(3.2)} y={Z(-4.2)} width="4.8" height="7.8" className="pl-zone pool" />
         <line x1={X(-2.6)} y1={Z(-5.5)} x2={X(-2.6)} y2={Z(-2.3)} className="pl-partition" />
-        <line x1={X(-2.6)} y1={Z(2.2)} x2={X(-2.6)} y2={Z(5.5)} className="pl-partition" />
-        <line x1={X(-2.6)} y1={Z(0.4)} x2={X(-2.6)} y2={Z(1.2)} className="pl-partition" />
-        <line x1={X(-8)} y1={Z(0.4)} x2={X(-2.6)} y2={Z(0.4)} className="pl-partition" />
+        <line x1={X(-2.6)} y1={Z(0.4)} x2={X(-2.6)} y2={Z(5.5)} className="pl-partition" />
+        <line x1={X(-8)} y1={Z(0.4)} x2={X(THEATRE.door[0])} y2={Z(0.4)} className="pl-partition" />
+        <line x1={X(THEATRE.door[1])} y1={Z(0.4)} x2={X(-2.6)} y2={Z(0.4)} className="pl-partition" />
         <line x1={X(-1.8)} y1={Z(-2.6)} x2={X(2.4)} y2={Z(-2.6)} className="pl-partition glass" />
         <T x={X(-7.75)} y={Z(-0.7)} size={0.26} className="pl-zlabel">PS5 GAMING ZONE</T>
         <g transform={`translate(${X(-7.68)} ${Z(5.3)}) rotate(-90)`}><T size={0.24} className="pl-zlabel">{zoneLabel(stations, "theatre", "Streaming theatre").toUpperCase()}</T></g>

@@ -325,7 +325,9 @@ class SizingTests(TestCase):
             self.assertEqual(sizing.web_workers(), 9)          # (2 × 4) + 1
             self.assertEqual(sizing.celery_concurrency(), 4)
         with mock.patch.dict(os.environ, {"SIZING_CPUS": "8", "SIZING_MEM_MB": "1024"}):
-            self.assertEqual(sizing.web_workers(), 4)          # capped by RAM: (1024 - 192) // 180
+            self.assertEqual(sizing.web_workers(), 10)         # capped by RAM: (1024 - 90 - 192) // 70
+        with mock.patch.dict(os.environ, {"SIZING_CPUS": "2", "SIZING_MEM_MB": "420"}):  # a 1 GB server
+            self.assertEqual((sizing.web_workers(), sizing.celery_concurrency()), (2, 2))
         with mock.patch.dict(os.environ, {"WEB_CONCURRENCY": "3", "CELERY_CONCURRENCY": "5"}):
             self.assertEqual((sizing.web_workers(), sizing.celery_concurrency()), (3, 5))
 

@@ -8,14 +8,14 @@ import { Button, Logo } from "./ui";
 /**
  * New Year's Eve (31 Dec, Kochi time):
  *  - NewYearStrip      countdown + clock on the home page all day, with a button that opens the full screen
- *  - NewYearTakeover   full-screen night street with fireworks; opens by itself from 7 PM (last 5 hours)
+ *  - NewYearTakeover   full-screen night over the Kochi waterfront with fireworks; opens by itself from 7 PM (last 5 hours)
  *                      once per visit on public pages. "Back to home" closes it and goes to the home page.
  * After midnight new visits get the normal site (the season greeting takes over).
  * Preview any phase with ?ny=<minutes before midnight> (see lib/newyear.js).
  */
 const OPEN_EVENT = "dqd:ny-open";
 // staff tools, accounts, auth and confirmation pages never get the takeover
-const SKIP = ["/admin", "/dashboard", "/login", "/signup", "/forgot-password", "/live", "/welcome", "/booking"];
+const SKIP = ["/admin", "/dashboard", "/login", "/signup", "/forgot-password", "/live", "/welcome", "/booking", "/book"];
 
 export const openCountdown = () => window.dispatchEvent(new Event(OPEN_EVENT));
 
@@ -47,24 +47,24 @@ function Unit({ value, label }) {
   );
 }
 
-/** The canvas scene loads only when the takeover opens. */
-function NightScene({ msLeft, party, year }) {
+/** The waterfront behind the countdown (fx/night.js). Loads only when the takeover opens. */
+function NightScene({ msLeft, party }) {
   const ref = useRef(null);
   const scene = useRef(null);
   const reduced = useReducedMotion();
-  const latest = useRef({ msLeft, celebrating: party, year });
-  latest.current = { msLeft, celebrating: party, year };
+  const latest = useRef({ msLeft, party });
+  latest.current = { msLeft, party };
   useEffect(() => {
     let dead = false;
-    import("./NewYearScene").then(({ createNightScene }) => {
+    import("../fx/mount").then(({ mountNight }) => {
       if (dead || !ref.current) return;
-      scene.current = createNightScene(ref.current, { reduced: !!reduced });
+      scene.current = mountNight(ref.current, { still: !!reduced, msLeft: latest.current.msLeft });
       scene.current.update(latest.current);
-    });
+    }).catch(() => { /* the countdown itself still works */ });
     return () => { dead = true; scene.current?.destroy(); scene.current = null; };
   }, [reduced]);
-  useEffect(() => { scene.current?.update({ msLeft, celebrating: party, year }); }, [msLeft, party, year]);
-  return <canvas ref={ref} className="ny-canvas" aria-hidden="true" />;
+  useEffect(() => { scene.current?.update({ msLeft, party }); }, [msLeft, party]);
+  return <div ref={ref} className="ny-scene" aria-hidden="true" />;
 }
 
 export function NewYearTakeover() {
@@ -119,7 +119,7 @@ export function NewYearTakeover() {
       {open && (
         <motion.div key="ny" className="ny" role="dialog" aria-modal="true" aria-labelledby="ny-title"
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }}>
-          <NightScene msLeft={msLeft} party={party} year={year} />
+          <NightScene msLeft={msLeft} party={party} />
           <div className="ny-shade" aria-hidden="true" />
           <header className="ny-top">
             <Logo size={34} />
@@ -177,10 +177,10 @@ export function NewYearStrip({ className = "" }) {
     <div className={`ny-strip ${className}`} role="status" aria-live="off">
       <span className="ny-strip-ic" aria-hidden="true"><PartyPopper size={18} /></span>
       <div className="ny-strip-text">
-        <b>New Year's Eve · <span className="ny-strip-count">{pad2(h)}:{pad2(m)}:{pad2(s)}</span> to {ny.year}</b>
-        <span><Clock size={12} aria-hidden="true" /> {istClock(ny.now)} in Kochi</span>
+        <b><span className="ny-strip-count">{pad2(h)}:{pad2(m)}:{pad2(s)}</span> to {ny.year}</b>
+        <span>New Year's Eve in Kochi</span>
       </div>
-      <button type="button" className="btn sm primary" onClick={openCountdown}><Timer size={15} aria-hidden="true" /> Watch the countdown</button>
+      <button type="button" className="btn sm" onClick={openCountdown} aria-label="Watch the countdown"><Timer size={15} aria-hidden="true" /> Watch</button>
     </div>
   );
 }

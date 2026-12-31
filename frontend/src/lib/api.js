@@ -1,4 +1,5 @@
 import axios from "axios";
+import { isPlayer, isShared } from "./shared";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000/api").replace(/\/$/, "");
 // Relative API URLs ("/api" behind the same domain in production) resolve against the current origin.
@@ -17,7 +18,7 @@ export const tokens = {
 
 export const api = axios.create({ baseURL: API_URL, timeout: 20000 });
 
-/** Fires when the backend can't be reached at all (network error / 502-504). */
+/** "trouble": a request didn't get through (network error, timeout, 502-504). "up": one did. SiteProvider decides what it means. */
 export const healthBus = new EventTarget();
 
 /** Number of requests in flight — drives the top progress bar. */
@@ -28,7 +29,9 @@ const track = (d) => { inFlight = Math.max(0, inFlight + d); activityBus.dispatc
 api.interceptors.request.use((config) => {
   if (!config.silent) { config._tracked = true; track(1); }
   const t = tokens.get();
-  if (t?.access) config.headers.Authorization = `Bearer ${t.access}`;
+  const shared = isShared(config.method, config.url);
+  if (t?.access && !(shared && isPlayer(t.access))) config.headers.Authorization = `Bearer ${t.access}`;
+  if (shared) return config;
   // Anonymous browser id (set by lib/visitor.js) so activity logs link a visitor's actions, signed in or not.
   try { const vid = localStorage.getItem("dqd-visitor"); if (vid) config.headers["X-Visitor-Id"] = vid; } catch { /* private mode */ }
   return config;
@@ -51,10 +54,12 @@ api.interceptors.response.use(
     const { config, response } = error;
     quotaHit(response?.headers);
     if (config?._tracked) { config._tracked = false; track(-1); }
-    if (!response || [502, 503, 504].includes(response.status)) {
-      healthBus.dispatchEvent(new CustomEvent("down"));
+    if (axios.isCancel(error)) return Promise.reject(error); // we stopped it ourselves: another day was picked, the page was left
+    if (!config?.probe && (!response || [502, 503, 504].includes(response.status))) {
+      healthBus.dispatchEvent(new CustomEvent("trouble"));
     }
-    if (response?.status === 401 && !config._retry && !config.url.includes("/auth/")) {
+    // Signed out in the meantime: renew the sign-in and ask again. Not for the sign-in calls themselves (/auth/login, /auth/refresh…).
+    if (response?.status === 401 && !config._retry && !/\/auth\/(?!me)/.test(config.url)) {
       const t = tokens.get();
       if (t?.refresh) {
         config._retry = true;

@@ -51,6 +51,11 @@ export const PAGES = {
     title: null,
     description: (s) => `Gaming lounge at Kadavanthra, Kochi: PS5, VR, racing sims, PC eSports, board games and a private screening room. Open daily ${hours(s)}.`,
   },
+  "/book": {
+    crumb: "Book",
+    title: "Book PS5, Sim & Theatre Slots in Kochi",
+    description: (s) => `Pick a game, a day and a free start time at DQD Gaming Hub, Kadavanthra, Kochi. No account needed, pay at the venue. Open daily ${hours(s)}.`,
+  },
   "/games": {
     crumb: "Games",
     title: "PS5, VR & Racing Sim Games in Kochi",
@@ -78,8 +83,8 @@ export const PAGES = {
   },
   "/live": {
     crumb: "Live café",
-    title: "Live Café: What's Free Right Now",
-    description: () => "See which PS5 stations, sims, the pool table and the private theatre at DQD Gaming Hub, Kochi are free right now, in a live 3D view.",
+    title: "Live Café: Walk Inside in 3D",
+    description: () => "Walk through DQD Gaming Hub, Kochi in 3D and see which PS5 stations, the racing sim, the pool table and the private theatre are free right now.",
   },
   "/menu": {
     crumb: "Menu",

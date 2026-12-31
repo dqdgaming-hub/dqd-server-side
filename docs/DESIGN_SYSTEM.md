@@ -64,7 +64,8 @@ Use the shared components in `src/components/ui.jsx`. Don't restyle them per pag
 | `<Field error>` | — | — | — | — | Red message under the field; label stays |
 | `.card` | `--surface`, `--line`, `--r-lg` | `a.card`/`button.card` lift 2px | ring | — | `.glass` for blurred bars |
 | `<Modal>` | solid surface, sticky header/footer | — | traps focus | — | `wide` for forms |
-| `<Segmented>` | pill group | — | ring | — | Animated active pill (`layoutId`) |
+| `<Segmented>` | pill group | — | ring | — | Animated active pill (`layoutId`); with more choices than fit, the edge fades and the chosen one slides into view |
+| `table.t` in `.table-wrap.stack-sm` | rows and columns | row tint | — | — | On phones each row is a block of its own: `t-main` = title, `t-end` = top right corner, `data-l="…"` = the name in front of a value, `t-actions` = buttons below. Never hide something needed with `hide-sm` |
 | `.pill` | small status chip | — | — | — | Tones: `ice`, `lime`, `mint`, `warn`, `danger` |
 | `<Empty>`, `<Skeleton>` | — | — | — | — | Every list has a loading and an empty state |
 | `<SkeletonTable>`, `<SkeletonCards>`, `<SkeletonStats>` | layout-shaped shimmer | — | — | — | Fade in after ~180 ms so quick loads never flash |
@@ -74,8 +75,8 @@ Use the shared components in `src/components/ui.jsx`. Don't restyle them per pag
 
 Touch screens and phones get 44px tap targets for every control (`.btn.sm`, segmented, chips) via the last block in
 `app.css`; fields use 16px text there so iOS doesn't zoom. New pages load lazily (`lazyMin` in `lib/lazy.js`); add the
-route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. Dashboards show a first-visit tour
-(`components/Tour.jsx`); mark new main areas with `data-tour` if they deserve a step.
+route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. The home page (guests) and the dashboards show
+a first-visit tour (`components/Tour.jsx`, steps in `lib/tour.js`); mark new main areas with `data-tour` if they deserve a step.
 
 ## 5. Icons
 
@@ -86,7 +87,14 @@ route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. D
 
 ## 6. Motion
 
-- Framer Motion for component animation (`motion.*`, `AnimatePresence`, `layoutId` for active indicators).
+- Entrances are CSS, one set in `app.css`: `<Reveal>` for things further down a page, `.enter` and `.line-up` while a page
+  opens, `.page` for the page itself. Only `opacity` and `transform` move, so the browser runs them beside its other work.
+- Framer Motion where something has to leave, be dragged or slide to a new place: dialogs, menus, `layoutId` for active
+  indicators. Not for lists or anything that shows while people scroll: its `x`, `y` and `scale` are written by our own code
+  on every picture.
+- Nothing may work on every picture while nobody touches the page, or on every scroll step. Use the hooks in `lib/view.js`
+  (`useSeen`, `useOnScreen`, `useScrolled`) instead of scroll listeners, and pause what loops while it is off the screen.
+- Don't animate `box-shadow`, `width` or `background-position`, and don't blur what passes behind bars on phones.
 - Easing `--ease: cubic-bezier(0.22, 1, 0.36, 1)`. Durations: `--t-fast .15s`, `--t .25s`, `--t-slow .5s`.
 - Enter: fade + 6–24px rise. Hover: up to 2px lift. No bounce on content.
 - `MotionConfig reducedMotion="user"` is global, and CSS has `prefers-reduced-motion` fallbacks. Never remove them.
@@ -95,7 +103,7 @@ route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. D
 
 - Text contrast is at least 4.5:1 (tokens are tuned for it). Don't put `--muted` text on `--surface-2` at small sizes.
 - Visible focus on every interactive element (`:focus-visible` outline or `--focus-ring`).
-- Tap targets at least 44×44px (buttons are 44px tall). Known exceptions to fix: the seasonal "Hide effects" link and the greeting close button.
+- Tap targets at least 44×44px (buttons are 44px tall; small links and icons get an invisible larger area).
 - Labels on every input (`<Field label>`). Errors are announced in text, never shown by colour alone.
 - `alt` text describes meaningful images; decorative images use `alt=""`.
 - Respect `prefers-reduced-motion` and `prefers-color-scheme`.
@@ -107,3 +115,6 @@ route to `registerRoutes` in `App.jsx` so links prefetch it on hover or touch. D
   New work follows this document.
 - **2026-12-05:** the logo changed from a sky-blue → teal gradient to one ice green (`#88DFC2` dark / `#147152` light)
   everywhere it appears. UI colours did not change.
+- **2026-12-31:** small label lines above headings (`.eyebrow`) are normal case, and are only used when they say something the
+  heading doesn't (a place, a date). Headings are one colour. Entrances and loops moved from Framer Motion to CSS, because on
+  slow phones they made scrolling stutter.

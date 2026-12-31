@@ -84,11 +84,7 @@ function Floaters() {
   return (
     <div className="auth-floaters" aria-hidden="true">
       {FLOATERS.map(({ I, x, y, d, r }, k) => (
-        <motion.span key={k} style={{ left: x, top: y }} initial={{ opacity: 0, scale: 0.4 }}
-          animate={{ opacity: 1, scale: 1, y: [0, -9, 0], rotate: [r, -r, r] }}
-          transition={{ opacity: { delay: 0.4 + k * 0.12 }, scale: { delay: 0.4 + k * 0.12, type: "spring", bounce: 0.5 }, y: { duration: d, repeat: Infinity, ease: "easeInOut" }, rotate: { duration: d * 1.4, repeat: Infinity, ease: "easeInOut" } }}>
-          <I size={16} />
-        </motion.span>
+        <span key={k} style={{ left: x, top: y, "--d": `${d}s`, "--r": `${r}deg`, "--at": 400 + k * 120 }}><I size={16} /></span>
       ))}
     </div>
   );
@@ -148,7 +144,7 @@ function Shell({ children, title, sub, caption, footer, wide, tab }) {
       <div className="auth-top row between">
         <Link to="/" className="btn sm ghost auth-back" aria-label="Back to website"><ArrowLeft size={15} /> <span className="auth-back-text">Back to website</span></Link>
         <Link to="/" className="auth-m-brand" aria-label="DQD Gaming Hub home">
-          <motion.span className="auth-m-ring" animate={{ rotate: 360 }} transition={{ duration: 6, ease: "linear", repeat: Infinity }} />
+          <span className="auth-m-ring" />
           <motion.span className="auth-m-tile" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.45, duration: 0.7 }}>
             <LogoMark size={26} />
           </motion.span>

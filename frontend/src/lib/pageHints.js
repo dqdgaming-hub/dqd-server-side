@@ -12,8 +12,8 @@ export const PAGE_HINTS = {
     "Every completed session earns loyalty points you can use for discounts.",
   ],
   "/dashboard/book": [
-    "Pick what to play first, then the number of players, the date and how long.",
-    "Faded start times are already taken. Tap Custom to start at any minute.",
+    "Pick what to play first, then the number of players, how long, the day and the time.",
+    "Crossed-out times are already taken. Tap Choose another time to start at any minute.",
     "The price updates as you choose. Happy-hour and birthday discounts apply by themselves.",
     "You pay at the venue. After booking, give us a call to confirm your slot.",
   ],

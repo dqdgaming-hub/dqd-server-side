@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, API_URL, tokens } from "./api";
 import { CONSENT_EVENT, trackingAllowed } from "./consent";
 
 const KEY = "dqd-visitor";
@@ -28,13 +28,23 @@ export function visitorContext() {
   };
 }
 
+/**
+ * Counters never hold up the page. A guest's goes out as plain text at low priority: the browser needs no permission from the
+ * API first (CORS preflight) and still delivers it when the page is being closed. Signed-in people send their sign-in along,
+ * so staff can see who it was.
+ */
+function count(path, data) {
+  if (tokens.get()) { api.post(path, data, { silent: true }).catch(() => {}); return; }
+  fetch(API_URL + path, { method: "POST", body: JSON.stringify(data), keepalive: true, credentials: "omit", priority: "low" }).catch(() => {});
+}
+
 let lastPath = "";
 export function trackVisit() {
   const path = window.location.pathname;
   if (!trackingAllowed() || path === lastPath || path.startsWith("/admin")) return;
   lastPath = path;
   const ref = document.referrer && !document.referrer.startsWith(window.location.origin) ? document.referrer : "";
-  api.post("/track/visit", { ...visitorContext(), referrer: ref }, { silent: true }).catch(() => {});
+  count("/track/visit", { ...visitorContext(), referrer: ref });
 }
 
 /**
@@ -43,7 +53,7 @@ export function trackVisit() {
  */
 export function trackItemView(kind, id) {
   if (!trackingAllowed() || !id || (kind !== "game" && kind !== "event")) return;
-  api.post("/track/view", { kind, id, visitor_id: visitorId() }, { silent: true }).catch(() => {});
+  count("/track/view", { kind, id, visitor_id: visitorId() });
 }
 
 /**

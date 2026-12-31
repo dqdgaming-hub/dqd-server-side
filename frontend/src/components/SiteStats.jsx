@@ -1,4 +1,4 @@
-import { animate, useInView, useReducedMotion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
 import { CalendarCheck, Eye, HeartHandshake } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -16,17 +16,25 @@ export function useSiteStats() {
 
 const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
 
+const STEPS = 20;
+
+/** Counts up when it is first seen: twenty steps, quick at first. A new number on every picture would only slow the page down. */
 function CountUp({ value }) {
   const ref = useRef(null);
-  const seen = useInView(ref, { once: true, margin: "-40px" });
   const reduce = useReducedMotion();
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(reduce ? value : 0);
   useEffect(() => {
-    if (!seen) return undefined;
-    if (reduce) { setN(value); return undefined; }
-    const ctl = animate(0, value, { duration: 1.4, ease: [0.22, 1, 0.36, 1], onUpdate: (v) => setN(Math.round(v)) });
-    return () => ctl.stop();
-  }, [seen, value, reduce]);
+    if (reduce || typeof IntersectionObserver === "undefined") { setN(value); return undefined; }
+    let t;
+    const io = new IntersectionObserver((list) => {
+      if (!list.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      let k = 0;
+      t = setInterval(() => { k += 1; setN(Math.round(value * (1 - (1 - k / STEPS) ** 3))); if (k === STEPS) clearInterval(t); }, 60);
+    }, { rootMargin: "-40px" });
+    io.observe(ref.current);
+    return () => { io.disconnect(); clearInterval(t); };
+  }, [value, reduce]);
   return <span ref={ref} aria-label={`${fmt(value)}+`}>{fmt(n)}<span className="ss-plus" aria-hidden="true">+</span></span>;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Mobile numbers and WhatsApp links for the "Book on WhatsApp" forms.
+ * Mobile numbers and WhatsApp links for booking requests sent on WhatsApp.
  * Mirrors hub/services/phone.py `mobile_number` so the form can explain a mistake before anything is sent.
  */
 

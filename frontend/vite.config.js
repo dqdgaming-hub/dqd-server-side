@@ -13,6 +13,7 @@ export default defineConfig({
   plugins: [react()],
   server: { port: 5173, strictPort: true, host: true },
   build: {
+    manifest: true, // which file holds which page: read (and removed again) by scripts/prerender.mjs
     rollupOptions: {
       output: {
         // Split big vendors so the landing page loads only what it needs.

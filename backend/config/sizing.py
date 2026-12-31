@@ -66,10 +66,12 @@ def mem_bytes() -> int:
     return total
 
 
-# Rough resident size of one process, measured on this app (Django + DRF + Pillow + channels loaded).
-WEB_WORKER_MB = _env_int("SIZING_WEB_WORKER_MB") or 180
-CELERY_CHILD_MB = _env_int("SIZING_CELERY_CHILD_MB") or 160
-RESERVE_MB = _env_int("SIZING_RESERVE_MB") or 192  # master process, page cache, spikes
+# Measured on this app. Workers are forked from a process that has loaded everything already (config/gunicorn.conf.py,
+# config/celery.py), so that part counts once; each worker then adds what it touches while it works.
+APP_MB = _env_int("SIZING_APP_MB") or 90
+WEB_WORKER_MB = _env_int("SIZING_WEB_WORKER_MB") or 70
+CELERY_CHILD_MB = _env_int("SIZING_CELERY_CHILD_MB") or 60
+RESERVE_MB = _env_int("SIZING_RESERVE_MB") or 192  # spikes (a big photo being resized), page cache
 
 
 def web_workers() -> int:
@@ -78,7 +80,7 @@ def web_workers() -> int:
     if forced:
         return forced
     by_cpu = int(2 * cpus()) + 1
-    by_ram = (mem_bytes() // MB - RESERVE_MB) // WEB_WORKER_MB
+    by_ram = (mem_bytes() // MB - APP_MB - RESERVE_MB) // WEB_WORKER_MB
     return int(max(2, min(by_cpu, by_ram, 17)))
 
 
@@ -88,13 +90,13 @@ def celery_concurrency() -> int:
     forced = _env_int("CELERY_CONCURRENCY")
     if forced:
         return forced
-    by_ram = (mem_bytes() // MB - RESERVE_MB) // CELERY_CHILD_MB
+    by_ram = (mem_bytes() // MB - APP_MB - RESERVE_MB) // CELERY_CHILD_MB
     return int(max(2, min(math.ceil(cpus()), by_ram, 8)))
 
 
 def db_pool_max() -> int:
-    """Connections per web process. Under ASGI, Django runs sync views on one thread per worker, plus the live
-    WebSocket consumers' database calls: 4 covers both with headroom. Override: DB_POOL_MAX."""
+    """Connections per web process = requests of one worker that can talk to the database at the same time; the next
+    ones wait their turn. Python runs one of them at a time anyway, so 4 is plenty. Override: DB_POOL_MAX."""
     return _env_int("DB_POOL_MAX") or 4
 
 

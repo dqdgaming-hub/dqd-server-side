@@ -27,7 +27,7 @@ die()  { printf '\n\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 # ── 1. packages + Docker ─────────────────────────────────────────────────────────────────────
 say "Installing system packages and Docker"
 $SUDO apt-get update -y
-$SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git openssl python3 iptables-persistent netfilter-persistent cron
+$SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git openssl python3 iptables-persistent netfilter-persistent cron
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | $SUDO sh          # official Docker install script
 fi
@@ -37,11 +37,12 @@ DOCKER="$SUDO docker"
 
 # ── 2. swap on small VMs (the AMD micro has 1 GB RAM) ────────────────────────────────────────
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-if [ "$MEM_MB" -lt 3000 ] && ! swapon --show | grep -q /swapfile; then
+if [ "$MEM_MB" -lt 3000 ] && [ -z "$(swapon --show --noheadings)" ]; then
   say "Adding 2 GB swap (RAM is ${MEM_MB} MB)"
   $SUDO fallocate -l 2G /swapfile && $SUDO chmod 600 /swapfile && $SUDO mkswap /swapfile && $SUDO swapon /swapfile
   grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
 fi
+bash "$BACK/deploy/tune-host.sh" || note "Kernel settings for small VMs were skipped."
 
 # ── 3. VM firewall: Oracle images block everything except SSH ────────────────────────────────
 say "Opening ports 80 and 443 in the VM firewall"
@@ -80,7 +81,7 @@ if [ ! -f "$ENVF" ] || grep -q 'CHANGE_ME' "$ENVF" || [ -z "$(get_kv DOMAIN)" ];
     "DJANGO_SETTINGS_MODULE=config.settings.production" "DOMAIN=$DOMAIN" "API_DOMAIN=api.$DOMAIN" "ACME_EMAIL=$ACME" \
     "DJANGO_ALLOWED_HOSTS=api.$DOMAIN" "DJANGO_TIME_ZONE=Asia/Kolkata" \
     "FRONTEND_URL=https://$DOMAIN" "API_PUBLIC_URL=$API" "CORS_ALLOWED_ORIGINS=$ORIGINS" "CSRF_TRUSTED_ORIGINS=$ORIGINS" \
-    "WEBSOCKET_ALLOWED_ORIGINS=$ORIGINS" "USE_X_FORWARDED_FOR=True" "SECURE_SSL_REDIRECT=True" "WEB_CONCURRENCY=3" \
+    "WEBSOCKET_ALLOWED_ORIGINS=$ORIGINS" "USE_X_FORWARDED_FOR=True" "SECURE_SSL_REDIRECT=True" \
     "DB_ENGINE=django.db.backends.postgresql" "DB_NAME=dqdgaming" "DB_USER=dqd" "DB_HOST=db" "DB_PORT=5432" \
     "POSTGRES_DB=dqdgaming" "POSTGRES_USER=dqd" \
     "CELERY_TASK_ALWAYS_EAGER=False" "CELERY_BROKER_URL=redis://redis:6379/0" "CELERY_RESULT_BACKEND=redis://redis:6379/1" \
@@ -104,13 +105,20 @@ API_DOMAIN=$(get_kv API_DOMAIN); API_DOMAIN=${API_DOMAIN:-api.$DOMAIN}
 
 # ── 5. build + start ─────────────────────────────────────────────────────────────────────────
 cd "$BACK"
-COMPOSE=($DOCKER compose -f docker-compose.prod.yml --env-file .env.production)
+if [ -n "$(get_kv HELPER)" ]; then   # it only answers requests: no database, no jobs, no Caddy, no backups of its own
+  say "This is the second server (HELPER in .env.production): building and starting its API"
+  exec bash deploy/update.sh --pulled
+fi
+bash deploy/size-host.sh --save   # container limits for this VM's CPUs and memory
+COMPOSE=($DOCKER compose -f docker-compose.prod.yml)
+[ -z "$(get_kv PRIVATE_IP)" ] || COMPOSE+=(-f deploy/two-servers.yml)
+COMPOSE+=(--env-file .env.production)
 say "Building and starting the API stack — the first build takes a few minutes"
 "${COMPOSE[@]}" up -d --build --remove-orphans
 
 say "Waiting for the API to be healthy"
 for i in $(seq 1 60); do
-  if "${COMPOSE[@]}" exec -T backend python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)" 2>/dev/null; then
+  if "${COMPOSE[@]}" exec -T backend python -IS docker/healthcheck.py 2>/dev/null; then
     echo "  API is up."; break
   fi
   [ "$i" -eq 60 ] && die "The API didn't come up. Check: ${COMPOSE[*]} logs backend"
@@ -127,10 +135,11 @@ fi
 
 # ── 7. daily database backup (02:30, keeps 14 days) ──────────────────────────────────────────
 say "Scheduling a daily database backup"
-chmod +x "$BACK/deploy/backup-db.sh" "$BACK/deploy/update.sh"
-CRON="30 2 * * * $BACK/deploy/backup-db.sh >> $ROOT/backups-db/backup.log 2>&1"
+# Started with bash instead of being made executable: git counts that as a local change, and the next `git pull` stops.
+CRON="30 2 * * * bash $BACK/deploy/backup-db.sh >> $ROOT/backups-db/backup.log 2>&1"
 mkdir -p "$ROOT/backups-db"
-( crontab -l 2>/dev/null | grep -v 'deploy/backup-db.sh'; echo "$CRON" ) | crontab -
+# `|| true`: on a new server there is nothing to list, which must not stop the script before the job is added.
+( crontab -l 2>/dev/null | grep -v 'deploy/backup-db.sh' || true; echo "$CRON" ) | crontab -
 
 # ── 8. done ──────────────────────────────────────────────────────────────────────────────────
 IP=$(curl -fsS https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')

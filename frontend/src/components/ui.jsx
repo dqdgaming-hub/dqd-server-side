@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { avatarSrc } from "../lib/avatars";
 import { fileSrcSet } from "../lib/files";
 import { clean, initials, STATUS_TONE } from "../lib/format";
+import { useSeen } from "../lib/view";
 import { iconFor } from "./icons";
 import SeasonLogo from "./SeasonLogo";
 
@@ -115,9 +116,22 @@ export function Button({ loading, children, className = "", ...rest }) {
 }
 
 export function Segmented({ value, onChange, options, layoutId }) {
-  const id = useId();
+  const id = useId(), bar = useRef(null);
+  useEffect(() => { // more choices than fit: fade the side where they go on
+    const el = bar.current, look = () => {
+      const left = el.scrollLeft > 6, right = el.scrollLeft + el.clientWidth < el.scrollWidth - 6;
+      el.dataset.more = left && right ? "both" : left ? "left" : right ? "right" : "";
+    };
+    const size = new ResizeObserver(look);
+    size.observe(el); el.addEventListener("scroll", look, { passive: true });
+    return () => { size.disconnect(); el.removeEventListener("scroll", look); };
+  }, [options.length]);
+  useEffect(() => { // and keep the chosen one in sight
+    const el = bar.current, on = el.scrollWidth > el.clientWidth + 6 && el.querySelector("button.on");
+    if (on) el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2, behavior: "smooth" });
+  }, [value]);
   return (
-    <div className="segmented" role="tablist">
+    <div className="segmented" role="tablist" ref={bar}>
       {options.map((o) => (
         <button key={o.value} type="button" role="tab" aria-selected={value === o.value} className={value === o.value ? "on" : ""} onClick={() => onChange(o.value)}>
           {value === o.value && <motion.span layoutId={layoutId || id} className="seg-bg" transition={{ type: "spring", bounce: 0.2, duration: 0.45 }} />}
@@ -367,19 +381,10 @@ export function ImagePicker({ value, onChange, label = "Cover image" }) {
   );
 }
 
-/* ───────── motion helpers ───────── */
-export const fadeUp = {
-  hidden: { opacity: 0, y: 20 },
-  show: (i = 0) => ({ opacity: 1, y: 0, transition: { duration: 0.6, delay: i * 0.07, ease: [0.22, 1, 0.36, 1] } }),
-};
-
-export function Reveal({ children, i = 0, as = "div", ...rest }) {
-  const M = motion[as];
-  return (
-    <M variants={fadeUp} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-60px" }} custom={i} {...rest}>
-      {children}
-    </M>
-  );
+/** Fades in with a small rise, a little before it is scrolled into view. `i` staggers neighbours. CSS does the moving (`.reveal`). */
+export function Reveal({ children, i = 0, as: Tag = "div", className = "", style, ...rest }) {
+  const ref = useSeen();
+  return <Tag ref={ref} className={`reveal ${className}`} style={{ "--i": i, ...style }} {...rest}>{children}</Tag>;
 }
 
 /** Section heading. `page` renders it as the page's <h1> at page-title size. */

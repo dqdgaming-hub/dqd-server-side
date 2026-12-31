@@ -7,7 +7,7 @@
  *   ┌──────────────────────────────────────────────┐  back wall
  *   │ PS5 ZONE (3 stations) │   KITCHEN    │        │
  *   │                       │──────────────│  POOL  │
- *   ├────────── ┐           │  ( COUNTER ) │  TABLE │
+ *   ├─    ──────┐           │  ( COUNTER ) │  TABLE │   (the theatre's door is opposite PS5 station 1)
  *   │ STREAMING │           │              │        │
  *   │  THEATRE  │                                   │
  *   └──────────────────────[ ENTRANCE ]─────────────┘
@@ -35,25 +35,27 @@ export const STATIONS = {
   "KITCHEN-01": { x: 0.3, z: -4.1, zone: "counter", label: { y: 2.6 } },
 };
 
-/** Camera presets: [position], [target]. */
+/**
+ * Views from above.  `box` = the part of the floor that fills the picture [x0, x1, z0, z1], `turn` = from which side
+ * (degrees, 0 = from the street, 90 = from the pool table's wall), `tilt` = how steeply it looks down (90 = straight
+ * down).  Phones get their own numbers where the narrow picture needs them.
+ */
 export const VIEWS = {
-  overview: { label: "Overview", pos: [9, 14, 15.5], target: [0, 0, 0.4], mobile: { pos: [12, 22, 24] } },
-  ps5: { label: "PS5 zone", pos: [-4.6, 5.2, 2.2], target: [-5.2, 0.6, -3.8] },
-  theatre: { label: "Theatre", pos: [-7.7, 4.9, 8.9], target: [-3.8, 0.8, 3.0] }, // from behind the audience, facing the screen
-  counter: { label: "Counter", pos: [4.4, 4.8, 6.2], target: [0.3, 0.6, -0.9] },
-  pool: { label: "Pool", pos: [1.6, 5.2, 4.6], target: [5.6, 0.5, -0.2] },
-  entrance: { label: "Entrance", pos: [0, 3.0, 12.5], target: [0, 1.0, 2.5] },
-  top: { label: "Top-down", pos: [0, 26, 0.01], target: [0, 0, 0], mobile: { pos: [0, 36, 0.01] } },
+  overview: { label: "Overview", turn: 22, tilt: 43, box: [-9.4, 9.6, -6, 11], phone: { turn: 14, tilt: 55, box: [-8.5, 8.5, -5.8, 11.4] } },
+  ps5: { label: "PS5 zone", turn: 10, tilt: 42, box: [-8, -2.6, -5.5, -1.9] },
+  theatre: { label: "Theatre", turn: -42, tilt: 46, box: [-7.8, -2.6, 0.6, 5.5] }, // from behind the seats, towards the screen
+  counter: { label: "Counter", turn: 26, tilt: 34, box: [-2.1, 2.7, -2.4, 3] },
+  pool: { label: "Pool", turn: -36, tilt: 42, box: [3.9, 7.8, -2.4, 2.2] },
+  entrance: { label: "Entrance", turn: 12, tilt: 20, box: [-3.6, 5.6, 4.6, 8.6] },
+  top: { label: "From above", turn: 0, tilt: 90, box: [-8.4, 8.4, -5.9, 9.2] },
 };
 
 export const ZONE_FILTERS = [
-  { key: "all", label: "All areas" },
+  { key: "all", label: "All" },
+  { key: "available", label: "Free now" },
   { key: "ps5", label: "PS5" },
-  { key: "simulator", label: "Simulator" },
-  { key: "stream", label: "Streaming" },
-  { key: "pool", label: "Pool / Snooker" },
-  { key: "available", label: "Available" },
-  { key: "occupied", label: "Occupied" },
+  { key: "stream", label: "Theatre" },
+  { key: "pool", label: "Pool" },
 ];
 
 /**
@@ -61,9 +63,9 @@ export const ZONE_FILTERS = [
  * the kitchen or behind the counter. A small waypoint map: they wander from point to point, sometimes stop to hang
  * out, and some go out through the entrance (the doors open for them) to the carrom corner and back.
  */
-/** Fixtures outside the kitchen's right wall: a wash basin for customers and a snack/drinks vending machine. */
+/** Fixtures outside the kitchen's right wall: a wash basin for customers and the drinks fridge. */
 export const FIXTURES = {
-  vending: { x: 2.81, z: -3.45 },     // against the kitchen side wall, front facing right (+x, towards the pool table)
+  fridge: { x: 2.81, z: -3.45 },      // against the kitchen side wall, front facing right (+x, towards the pool table)
   washBasin: { x: 2.95, z: -5.45 },   // against the back wall in a tiled surround, facing the café (+z)
 };
 
@@ -73,7 +75,7 @@ export const WALK = {
     a1: [-2.2, -1.6], l1: [-2.15, 0.7],                               // aisle past the PS5 zone, left of the counter
     f1: [-1.9, 3.2], f2: [0.3, 3.45], f3: [2.6, 3.2],                // in front of the counter stools
     r1: [2.8, 0.7],                                                   // right of the counter
-    v1: [3.45, -4.35],                                                // wash basin + vending machine
+    v1: [3.45, -4.35],                                                // wash basin + drinks fridge
     q0: [3.7, 0.7], q1: [3.75, -2.45], q2: [3.7, 2.55], q3: [7.4, 2.6], q4: [7.4, -2.6], // round the pool table
     ein: [0, 4.6], door: [0, 5.5], eout: [0, 6.4],                    // entrance (inside, doorway, outside)
     c1: [2.15, 6.3], c2: [5.3, 6.3], c3: [5.3, 8.75], c4: [2.15, 8.75], // carrom corner patio

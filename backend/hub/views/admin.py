@@ -646,7 +646,7 @@ def bookings(request):
     with transaction.atomic():
         b = create_booking(kind=d["kind"], item=item, day=d.get("date"), start=d.get("time"), hours=d.get("hours", 1),
                            players=d["players"], player_list=players, user=user, guest=guest, source="admin",
-                           created_by=request.user, notes=d.get("notes", ""), staff=True,
+                           created_by=request.user, notes=d.get("notes", ""), staff=True, any_hours=d["outside_hours"],
                            screen_id=request.data.get("screen_id") or None)
         if final is not None and final != b.total:
             if final > b.total:
@@ -1535,7 +1535,7 @@ def run_monthly(request):
 @api_view(["GET", "PATCH"])
 @permission_classes([feature("settings")])
 def site_settings(request):
-    from hub.services import seasons
+    from hub.services import seasons, timings
 
     st = m.SiteSetting.get()
     if request.method == "PATCH":
@@ -1551,6 +1551,17 @@ def site_settings(request):
                 setattr(st, key, v)
         if st.open_hour == st.close_hour:
             raise ValidationError({"close_hour": "Opening and closing hour can't be the same."})
+        if "slot_minutes" in d:
+            try:
+                st.slot_minutes = m.SiteSetting.SlotGap(int(d["slot_minutes"]))
+            except (TypeError, ValueError):
+                raise ValidationError({"slot_minutes": "Choose how often a booking can start."})
+        if "custom_times" in d:
+            st.custom_times = timings.clean_times(d["custom_times"], st)
+        if "any_time" in d:
+            st.any_time = str(d["any_time"]).lower() in ("true", "1")
+        if not st.slot_minutes and not st.custom_times:
+            raise ValidationError({"slot_minutes": "Add at least one of your own times first, or customers would have none to pick."})
         if "loyalty_claim_min" in d:
             try:
                 st.loyalty_claim_min = max(1, int(d["loyalty_claim_min"]))
@@ -1619,6 +1630,7 @@ def site_settings(request):
             transaction.on_commit(lambda: live.broadcast("cafe.status_changed"))
     return Response({
         "open_hour": st.open_hour, "close_hour": st.close_hour, "is_super_admin": request.user.is_super_admin,
+        "slot_minutes": st.slot_minutes, "custom_times": st.custom_times, "any_time": st.any_time,
         "loyalty_claim_min": st.loyalty_claim_min, "loyalty_point_value": st.loyalty_point_value,
         "google_review_url": st.google_review_url,
         "show_stats": st.show_stats, "stats_base_visitors": st.stats_base_visitors, "stats_base_bookings": st.stats_base_bookings,
@@ -1647,9 +1659,9 @@ def lead_confirm(request, pk):
     d = request.data
     item = get_item(lead.kind, lead.item_id, include_suspended=True)
     try:
-        hours = max(1, int(d.get("hours") or 1))
+        hours = float(d.get("hours") or lead.hours or 1)
     except (TypeError, ValueError):
-        raise ValidationError({"hours": "Enter the number of hours, e.g. 2."})
+        raise ValidationError({"hours": "Enter the number of hours, e.g. 2 or 1.5."})
     try:
         players = max(1, int(d.get("players") or lead.players or 1))
     except (TypeError, ValueError):

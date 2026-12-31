@@ -2,7 +2,7 @@
  * Tiny 2D table physics for the live café: pool balls and carrom coins that roll, slow down, bounce off the
  * cushions and each other, and drop into pockets. Pure JS (no three.js), stepped from useFrame.
  *
- * makeTableSim(rack, opts) → { bodies, step(dt), moving(), shoot(), reset(), left() }
+ * makeTableSim(rack, opts) → { bodies, step(dt), moving(), aim(), shoot(), reset(), left() }
  *   rack:  [{ x, z, r, cue? }]       starting positions (table-local metres); the `cue` body is the one that's struck
  *   opts:  { hw, hd, pockets: [[x, z]], pocketR, friction, roll, cushion, speed: [min, max], onCueSink(cue, rnd) }
  */
@@ -17,19 +17,24 @@ export function makeTableSim(rack, opts) {
   const moving = () => bodies.some((b) => b.on && (b.vx || b.vz));
   const left = () => bodies.filter((b) => b.on && !b.cue).length;
 
-  /** brk: a hard break straight into the middle of the pack, so every ball (or coin) scatters. */
-  function shoot(brk = false) {
-    if (!cue) return;
+  /** Choose the next shot without playing it yet: { a: direction, v: speed } or null when nothing is left to hit. */
+  function aim(brk = false) {
+    if (!cue) return null;
     if (opts.beforeShot) opts.beforeShot(cue, rnd);
     const targets = bodies.filter((b) => b.on && !b.cue);
-    if (!targets.length) return;
+    if (!targets.length) return null;
     const t = brk
       ? { x: targets.reduce((n, b) => n + b.x, 0) / targets.length, z: targets.reduce((n, b) => n + b.z, 0) / targets.length }
       : targets[Math.floor(rnd() * targets.length)];
     const a = Math.atan2(t.z - cue.z, t.x - cue.x) + (rnd() - 0.5) * (brk ? 0.02 : 0.06); // not every shot is perfect
-    const v = brk ? speed[1] * (opts.breakBoost || 1.6) : speed[0] + rnd() * (speed[1] - speed[0]);
-    cue.vx = Math.cos(a) * v;
-    cue.vz = Math.sin(a) * v;
+    return { a, v: brk ? speed[1] * (opts.breakBoost || 1.6) : speed[0] + rnd() * (speed[1] - speed[0]) };
+  }
+  /** brk: a hard break straight into the middle of the pack, so every ball (or coin) scatters. */
+  function shoot(brk = false, plan = aim(brk)) {
+    if (!plan) return;
+    const targets = bodies.filter((b) => b.on && !b.cue);
+    cue.vx = Math.cos(plan.a) * plan.v;
+    cue.vz = Math.sin(plan.a) * plan.v;
     cue.on = true;
     // A break shakes the whole pack: every ball gets a small push away from the hit, so none sit still.
     if (brk) for (const b of targets) {
@@ -52,7 +57,7 @@ export function makeTableSim(rack, opts) {
       for (const [px, pz] of pockets) {
         if ((b.x - px) ** 2 + (b.z - pz) ** 2 < pocketR * pocketR) {
           b.vx = 0; b.vz = 0;
-          if (b.cue) { b.x = b.x0; b.z = b.z0; if (opts.onCueSink) opts.onCueSink(b, rnd); } // cue ball comes back
+          if (b.cue) { b.x = b.x0; b.z = b.z0; b.sunk = true; if (opts.onCueSink) opts.onCueSink(b, rnd); } // cue ball comes back
           else b.on = false;
           break;
         }
@@ -75,15 +80,19 @@ export function makeTableSim(rack, opts) {
         const min = a.r + c.r;
         const d2 = dx * dx + dz * dz;
         if (d2 >= min * min || d2 === 0) continue;
-        const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
         const ma = a.r * a.r, mc = c.r * c.r; // mass ∝ area for discs of equal thickness
-        const push = (min - d) / 2;
-        a.x -= nx * push; a.z -= nz * push; c.x += nx * push; c.z += nz * push;
-        const rel = (a.vx - c.vx) * nx + (a.vz - c.vz) * nz;
-        if (rel <= 0) continue;
-        const imp = (2 * rel * 0.95) / (ma + mc);
-        a.vx -= imp * mc * nx; a.vz -= imp * mc * nz;
-        c.vx += imp * ma * nx; c.vz += imp * ma * nz;
+        const rx = a.vx - c.vx, rz = a.vz - c.vz, on = dx * rx + dz * rz, r2 = rx * rx + rz * rz;
+        if (on > 0) { // back to the moment they touched: only then does the ball leave in the right direction
+          const s = Math.min(dt, (Math.sqrt(Math.max(0, on * on - r2 * (d2 - min * min))) - on) / r2);
+          const ex = dx + rx * s, ez = dz + rz * s, e = Math.hypot(ex, ez) || 1, nx = ex / e, nz = ez / e, rel = rx * nx + rz * nz;
+          a.x -= a.vx * s; a.z -= a.vz * s; c.x -= c.vx * s; c.z -= c.vz * s;
+          const imp = (2 * Math.max(0, rel) * 0.95) / (ma + mc);
+          a.vx -= imp * mc * nx; a.vz -= imp * mc * nz;
+          c.vx += imp * ma * nx; c.vz += imp * ma * nz;
+          a.x += a.vx * s; a.z += a.vz * s; c.x += c.vx * s; c.z += c.vz * s;
+        }
+        const px = c.x - a.x, pz = c.z - a.z, d = Math.hypot(px, pz) || 1e-9, push = (min - d) / 2;
+        if (push > 0) { a.x -= (px / d) * push; a.z -= (pz / d) * push; c.x += (px / d) * push; c.z += (pz / d) * push; }
       }
     }
   }
@@ -94,7 +103,7 @@ export function makeTableSim(rack, opts) {
     for (let k = 0; k < n; k++) sub(t / n);
   }
 
-  return { bodies, step, moving, shoot, reset, left, rnd };
+  return { bodies, step, moving, aim, shoot, reset, left, rnd };
 }
 
 /**

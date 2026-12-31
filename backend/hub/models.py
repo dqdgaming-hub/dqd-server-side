@@ -615,6 +615,7 @@ class GuestLead(TimeStamped):
     item_title = models.CharField(max_length=150, blank=True)
     date = models.DateField(null=True, blank=True)
     time = models.CharField(max_length=10, blank=True)
+    hours = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True, help_text="Session length they asked for")
     players = models.PositiveSmallIntegerField(default=1)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
@@ -768,8 +769,18 @@ class SiteSetting(models.Model):
         MANUAL = "manual", "Force a season"
         OFF = "off", "Off"
 
+    class SlotGap(models.IntegerChoices):
+        HOUR = 60, "Every hour"
+        HALF = 30, "Every 30 minutes"
+        QUARTER = 15, "Every 15 minutes"
+        OWN = 0, "Only my own times"
+
     open_hour = models.PositiveSmallIntegerField(default=15, help_text="Opening hour, 0-23 (15 = 3 PM)")
     close_hour = models.PositiveSmallIntegerField(default=3, help_text="Closing hour, 0-23; smaller than open_hour means after midnight (3 = 3 AM)")
+    # Booking start times (services/timings.py)
+    slot_minutes = models.PositiveSmallIntegerField(default=SlotGap.HOUR, choices=SlotGap.choices, help_text="Gap between the start times customers can pick")
+    custom_times = models.JSONField(default=list, blank=True, help_text="Your own start times: [{time: 'HH:MM', days: [0-6] or [], date: 'YYYY-MM-DD' or null}]")
+    any_time = models.BooleanField(default=True, help_text="Customers may type their own start time (inside opening hours)")
     season_mode = models.CharField(max_length=10, choices=SeasonMode.choices, default=SeasonMode.AUTO)
     manual_season = models.CharField(max_length=30, blank=True)
     season_dates = models.JSONField(default=dict, blank=True, help_text="Overrides: {season_key: 'YYYY-MM-DD'}")

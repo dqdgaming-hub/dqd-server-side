@@ -196,16 +196,16 @@ export function AdminNotify() {
 
       <Panel title="Sent messages" info="Festival greetings sent automatically on festival days show up here too.">
         {!history ? <Skeleton h={160} /> : !history.length ? <Empty icon="Megaphone" title="Nothing sent yet">Your messages will be listed here.</Empty> : (
-          <div className="table-wrap"><table className="t">
+          <div className="table-wrap stack-sm"><table className="t">
             <thead><tr><th>Sent</th><th>Subject</th><th>To</th><th>Channels</th><th>Delivery</th><th>By</th></tr></thead>
             <tbody>{history.map((b) => (
               <motion.tr key={b.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <td className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(b.created_at)}</td>
-                <td><b>{b.subject}</b><div className="hint" style={{ maxWidth: 360 }}><Expandable height={40} title={b.subject || "Message"}><div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{b.message}</div></Expandable></div>
+                <td data-l="Sent" className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(b.created_at)}</td>
+                <td className="t-main"><b>{b.subject}</b><div className="hint" style={{ maxWidth: 360 }}><Expandable height={40} title={b.subject || "Message"}><div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{b.message}</div></Expandable></div>
                   {b.attachment && <button className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => download(`/admin/broadcasts/${b.id}/attachment`, b.attachment.name)}><Paperclip size={13} /> {b.attachment.name}</button>}</td>
-                <td>{b.recipients}<div className="hint">{b.audience?.scope === "selected" ? "picked" : b.audience?.scope === "filtered" ? "filtered" : b.audience?.season ? "festival" : "all players"}</div></td>
-                <td>{(b.channels || []).map((c) => <span key={c} className="pill" style={{ marginRight: 4 }}>{c === "email" ? <Mail size={11} /> : <BellRing size={11} />} {c === "email" ? "Email" : "In-app"}</span>)}</td>
-                <td>
+                <td data-l="To">{b.recipients}<div className="hint">{b.audience?.scope === "selected" ? "picked" : b.audience?.scope === "filtered" ? "filtered" : b.audience?.season ? "festival" : "all players"}</div></td>
+                <td data-l="Channels">{(b.channels || []).map((c) => <span key={c} className="pill" style={{ marginRight: 4 }}>{c === "email" ? <Mail size={11} /> : <BellRing size={11} />} {c === "email" ? "Email" : "In-app"}</span>)}</td>
+                <td data-l="Delivery">
                   {b.read != null && <div>{b.read} read</div>}
                   {(b.channels || []).includes("email") && <div className="hint">{b.status === "sending" ? "Emailing…" : `${b.emailed}${b.with_email != null ? ` of ${b.with_email}` : ""} emailed${b.status === "paused" ? " · paused" : ""}`}</div>}
                   {b.status === "failed" && (
@@ -215,7 +215,7 @@ export function AdminNotify() {
                     </div>
                   )}
                 </td>
-                <td className="muted">{b.created_by || "—"}</td>
+                <td data-l="By" className="muted">{b.created_by || "—"}</td>
               </motion.tr>
             ))}</tbody>
           </table></div>

@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Download, ExternalLink, MessageCircle, PenLine, QrCode, Send, Star, UtensilsCrossed } from "lucide-react";
+import { Download, ExternalLink, MessageCircle, PenLine, QrCode, Send, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MenuBoard } from "../../components/Showcase";
 import { Avatar, Button, Empty, Field, Modal, Reveal, SectionHead, Skeleton } from "../../components/ui";
@@ -36,7 +36,7 @@ export function MenuPage() {
   useSeo({ ...pageMeta("/menu"), jsonLd: [breadcrumbLd(trailFor("/menu")), data?.length ? menuLd(data) : null] });
   return (
     <section className="container" style={{ paddingTop: 30 }}>
-      <SectionHead page eyebrow={<><UtensilsCrossed size={13} style={{ verticalAlign: -2 }} /> Food & drinks</>} title={<>The DQD <span className="gradient-text">menu</span></>}
+      <SectionHead page title="The DQD menu"
         sub="Everything is made fresh and brought to your screen. We don't take food orders online — tell us at the counter or send your order on WhatsApp with your screen number." />
       {!data ? <Skeleton h={420} /> : data.length ? <MenuBoard items={data} whatsapp={site?.whatsapp} />
         : <Empty icon="UtensilsCrossed" title="The menu is being updated" action={<a className="btn whatsapp" href={whatsappLink("Hi DQD! What food is available today?", site?.whatsapp || CONTACT.whatsapp)} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> Ask on WhatsApp</a>}>Ask us what's cooking today.</Empty>}
@@ -178,7 +178,7 @@ export function ReviewsPage() {
   const all = [...(g?.reviews || []).map((r) => ({ ...r, google: true })), ...(data?.site?.reviews || [])];
   return (
     <section className="container" style={{ paddingTop: 30 }}>
-      <SectionHead page eyebrow="Reviews" title={<>Loved by <span className="gradient-text">players</span></>} sub="Honest words from people who played with us — on Google and right here." />
+      <SectionHead page title="What players say" sub="Honest words from people who played with us, on Google and right here." />
       <div className="rv-hero card topo topo-band">
         <div className="rv-score">
           <b>{rating ? Number(rating).toFixed(1) : "—"}</b>

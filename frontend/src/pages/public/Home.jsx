@@ -1,8 +1,7 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Cake, CalendarDays, Clapperboard, Clock, Film, Gamepad2, MessageCircle, Package, Popcorn, Radio, Sparkles, Star, Trophy, Tv, Users, UtensilsCrossed, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Cake, CalendarDays, Clapperboard, Clock, Film, Footprints, Gamepad2, MessageCircle, Package, Popcorn, Sparkles, Star, Trophy, Tv, Users, UtensilsCrossed, Zap } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ComboCard, EventCard, GameCard, HappyHourCard, HappyHourTimeline, SpaceCard, TheatreDisclaimer, useBooker } from "../../components/Cards";
+import { ComboCard, EventCard, GameCard, HappyHourCard, HappyHourTimeline, TheatreDisclaimer, useBooker } from "../../components/Cards";
 import { OpenPill } from "../../components/OpenStatus";
 import SiteStats from "../../components/SiteStats";
 import { HeroCarousel, MenuBoard } from "../../components/Showcase";
@@ -11,10 +10,13 @@ import { Burger, MobileMenu } from "../../components/Layout";
 import { NewYearStrip } from "../../components/NewYear";
 import { ItemArt, Logo, LucideIcon, Reveal, SectionHead, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
-import { BOOKING_MAX_PLAYERS, CONTACT, HOURS, MEMBER_PERKS, THEATRE, whatsappLink } from "../../lib/constants";
+import { bookPath } from "../../lib/booking";
+import { BOOKING_MAX_PLAYERS, CONTACT, HOURS, MEMBER_PERKS, whatsappLink } from "../../lib/constants";
 import { useAuth, useSite } from "../../lib/context";
-import { clean, fmtDate, fmtTime, inr, openHours, openStatus } from "../../lib/format";
+import { clean, fmtDate, fmtTime, inr, openHours, openStatus, plural } from "../../lib/format";
+import { useHome } from "../../lib/home";
 import { businessLd, pageMeta, useSeo, websiteLd } from "../../lib/seo";
+import { useLaidOut, useOnScreen, useStages } from "../../lib/view";
 import { VisitInfo } from "../../components/VisitInfo";
 
 const WORDS = ["PS5 nights", "VR adventures", "racing sims", "board game battles", "match nights", "eSports clashes"];
@@ -31,31 +33,36 @@ function useIsMobile(query = "(max-width: 720px)") {
   return m;
 }
 
+/** When an entrance starts, in milliseconds after the page opened (`.enter` and `.line-up` in app.css). */
+const at = (ms) => ({ "--at": ms });
+
 function RotatingWord() {
   const [i, setI] = useState(0);
-  useEffect(() => { const t = setInterval(() => setI((x) => (x + 1) % WORDS.length), 2400); return () => clearInterval(t); }, []);
-  // Old and new word share one grid cell and cross over, so the line never empties or jumps.
+  // Old and new word cross over in the same place, so the line never empties. The CSS animation of the current word keeps the time.
   return (
     <span className="rot-stack" aria-live="off">
-      <AnimatePresence initial={false}>
-        <motion.span key={WORDS[i]} className="gradient-text rot-word"
-          initial={{ y: "55%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "-55%", opacity: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
-          {WORDS[i]}
-        </motion.span>
-      </AnimatePresence>
+      {i > 0 && <span key={i - 1} className="gradient-text rot-word out" aria-hidden="true">{WORDS[(i - 1) % WORDS.length]}</span>}
+      <span key={i} className={`gradient-text rot-word ${i ? "in" : ""}`} onAnimationEnd={() => setI((x) => x + 1)}>{WORDS[i % WORDS.length]}</span>
     </span>
   );
 }
 
-const useHomeData = () => {
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    api.get("/home").then((r) => setData(r.data)).catch(() => setData({ games: [], events: [], combos: [], happy_hours: [], spaces: [], categories: [], site: {} }));
-  }, []);
-  return data;
-};
 
 /* ═════════════════════════════ shared home blocks ═════════════════════════════ */
+
+/** A look through the door: the picture is taken inside the walkable café, and one tap puts you there. */
+function WalkTeaser({ small }) {
+  return (
+    <Link to="/live?view=walk" className={`walk-card ${small ? "small" : ""}`} data-tour="walk">
+      <img src={small ? "/images/live-walk-m.webp" : "/images/live-walk.webp"} width={small ? 760 : 1000} height={small ? 410 : 780} decoding="async"
+        alt="Inside DQD Gaming Hub, drawn in 3D: someone waves from the counter, behind them the kitchen and the PS5 zone" />
+      <span className="walk-foot">
+        <span className="walk-text"><b>Walk inside before you visit</b><small>Sit down, play a round, see what is free.</small></span>
+        <span className="walk-go" aria-hidden="true"><Footprints size={21} /></span>
+      </span>
+    </Link>
+  );
+}
 
 /** Category "stories": round, tappable bubbles that jump straight into a filtered game list. */
 function StoryBubbles({ cats }) {
@@ -63,12 +70,12 @@ function StoryBubbles({ cats }) {
   return (
     <div className="stories" role="list" aria-label="Game categories">
       {cats.map((c, i) => (
-        <motion.div key={c.id} role="listitem" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.35 + i * 0.04, type: "spring", bounce: 0.4 }}>
+        <div key={c.id} role="listitem" className="enter" style={at(350 + i * 40)}>
           <Link to={`/games?category=${c.slug}`} className="story">
             <span className="story-ring"><span className="story-ico"><LucideIcon name={c.icon} size={22} /></span></span>
             <span className="story-name">{c.name.replace(/ \(.*\)/, "")}</span>
           </Link>
-        </motion.div>
+        </div>
       ))}
     </div>
   );
@@ -100,7 +107,7 @@ function TonightBoard({ site, liveHH, nextEvent, nextHH }) {
 }
 
 /** Bento grid of quick actions (one hero tile + four small ones). */
-function Bento({ onBook, member, liveHH, eventsCount }) {
+function Bento({ bookTo, member, liveHH, eventsCount }) {
   const small = [
     { to: "/events", icon: Trophy, label: "Events", sub: `${eventsCount || 0} coming up` },
     { to: "/#theatre", icon: Clapperboard, label: "Theatre", sub: "Rent the room" },
@@ -109,16 +116,18 @@ function Bento({ onBook, member, liveHH, eventsCount }) {
   ];
   return (
     <div className="bento">
-      <motion.button type="button" className="bento-hero" onClick={onBook} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} whileTap={{ scale: 0.98 }}>
-        <span className="bento-kicker">{member ? "Your next session" : "No sign-in needed"}</span>
-        <b>Book a<br />session</b>
-        <span className="bento-go">Pick game &amp; time <ArrowRight size={16} /></span>
-        <Gamepad2 className="bento-art" size={120} strokeWidth={1.2} aria-hidden="true" />
-      </motion.button>
+      <div className="bento-hero-wrap enter tap" style={at(300)}>
+        <Link className="bento-hero" to={bookTo}>
+          <span className="bento-kicker">{member ? "Your next session" : "No sign-in needed"}</span>
+          <b>Book a<br />session</b>
+          <span className="bento-go">Pick game &amp; time <ArrowRight size={16} /></span>
+          <Gamepad2 className="bento-art" size={120} strokeWidth={1.2} aria-hidden="true" />
+        </Link>
+      </div>
       {small.map(({ to, icon: I, label, sub }, i) => (
-        <motion.div key={to} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.36 + i * 0.05 }} whileTap={{ scale: 0.96 }}>
+        <div key={to} className="enter tap" style={at(360 + i * 50)}>
           <Link to={to} className="bento-tile"><span className="m-tile-ico"><I size={19} /></span><b>{label}</b><small>{sub}</small></Link>
-        </motion.div>
+        </div>
       ))}
     </div>
   );
@@ -167,10 +176,6 @@ const THEATRE_USES = [
 
 const MARQUEE = ["Movie night", "Match night", "Series marathon", "Birthday screening", "Big-screen gaming"];
 
-// The curtains start drawn and part as the card scrolls into view; then the seats "fill up" row by row.
-const curtainOpen = { hidden: { scaleX: 3.4 }, show: { scaleX: 1, transition: { delay: 0.3, duration: 1.3, ease: [0.65, 0, 0.35, 1] } } };
-const seatsIn = { hidden: {}, show: { transition: { delayChildren: 0.9, staggerChildren: 0.06 } } };
-const seatPop = { hidden: { opacity: 0, y: 10, scale: 0.85 }, show: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } } };
 
 /** Seat rows for the room (front row first), split by a centre aisle. */
 function seatRows(capacity) {
@@ -184,34 +189,25 @@ function seatRows(capacity) {
 
 /** "NOW SHOWING" sign with chasing bulbs — the feature line cycles through what people book the room for. */
 function Marquee() {
-  const reduce = useReducedMotion();
   const [i, setI] = useState(0);
-  useEffect(() => {
-    if (reduce) return undefined;
-    const t = setInterval(() => setI((x) => (x + 1) % MARQUEE.length), 2600);
-    return () => clearInterval(t);
-  }, [reduce]);
-  const bulbs = (k) => <span className="th-bulbs" key={k}>{Array.from({ length: 14 }, (_, j) => <i key={j} />)}</span>;
   return (
     <div className="th-marquee" aria-hidden="true">
-      {bulbs("t")}
+      <span className="th-bulbs" />
       <small>Now showing</small>
-      <div className="th-feature">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.b key={MARQUEE[i]} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }} transition={{ duration: 0.3 }}>{MARQUEE[i]}</motion.b>
-        </AnimatePresence>
-      </div>
+      <div className="th-feature"><b key={i} onAnimationEnd={() => setI((x) => (x + 1) % MARQUEE.length)}>{MARQUEE[i]}</b></div>
       <small className="th-sub">your pick · your crew</small>
-      {bulbs("b")}
+      <span className="th-bulbs" />
     </div>
   );
 }
 
-/** The auditorium: marquee, the screen between velvet curtains, and the room's recliners lit by the screen. */
+/** The auditorium: marquee, the screen between velvet curtains, and the room's recliners lit by the screen. The curtains start
+ *  drawn and part once the stage is well on the screen; then the seats "fill up" row by row. */
 function TheatreStage({ s }) {
   const rows = seatRows(s.capacity);
+  const stage = useOnScreen("0px 0px -18% 0px");
   return (
-    <div className="theatre-stage">
+    <div className="theatre-stage" ref={stage}>
       <Marquee />
       <div className="th-screen">
         <span className="th-valance" aria-hidden="true" />
@@ -221,17 +217,17 @@ function TheatreStage({ s }) {
             <span className="pill glass theatre-tag"><Clapperboard size={12} /> Rent the whole room</span>
           </ItemArt>
         </div>
-        <motion.i className="th-curtain l" variants={curtainOpen} aria-hidden="true" />
-        <motion.i className="th-curtain r" variants={curtainOpen} aria-hidden="true" />
+        <i className="th-curtain l" aria-hidden="true" />
+        <i className="th-curtain r" aria-hidden="true" />
       </div>
-      <motion.div className="th-rows" variants={seatsIn} aria-hidden="true">
+      <div className="th-rows" aria-hidden="true">
         {rows.map((k, r) => {
-          const half = Math.ceil(k / 2);
+          const half = Math.ceil(k / 2), before = rows.slice(0, r).reduce((a, b) => a + b, 0);
           const seat = (j) => {
             const off = j - (k - 1) / 2; // distance from the middle: edge seats curve up towards the screen
             return (
               <span key={j} className="th-slot" style={{ transform: `translateY(${-off * off * 1.6}px) rotate(${-off * 4}deg)` }}>
-                <motion.span className="th-seat" variants={seatPop} />
+                <span className="th-seat" style={{ "--n": before + j }} />
               </span>
             );
           };
@@ -243,7 +239,7 @@ function TheatreStage({ s }) {
             </div>
           );
         })}
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -259,9 +255,8 @@ function TheatreSection({ spaces, booker, compact }) {
       <Reveal className="theatre-card">
         <TheatreStage s={s} />
         <div className="theatre-copy">
-          <div className="eyebrow">Private mini theatre</div>
-          <h2 id="theatre-title" className="theatre-title">Your screen.<br /><span className="gradient-text">Your show.</span></h2>
-          <p className="text-2">The whole room is yours — big screen, surround sound and comfy seats for your group. We don't host screenings; you bring the plan (and your own streaming login) and press play.</p>
+          <h2 id="theatre-title" className="theatre-title">Private mini theatre</h2>
+          <p className="text-2">The whole room is yours: big screen, surround sound and comfy seats for your group. We don't host screenings. You bring the plan (and your own streaming login) and press play.</p>
           {spaces.length > 1 && (
             <div className="row wrap" style={{ gap: 6, marginTop: 12 }}>
               {spaces.map((x, i) => <button key={x.id} className={`pill ${i === pick ? "ice" : ""}`} style={{ cursor: "pointer" }} onClick={() => setPick(i)}>{clean(x.name)}</button>)}
@@ -283,8 +278,8 @@ function TheatreSection({ spaces, booker, compact }) {
             </div>
           </div>
           <div className="theatre-cta">
-            <button className="btn whatsapp lg" onClick={() => booker.whatsapp("space", s)}><MessageCircle size={18} /> Book the theatre on WhatsApp</button>
-            <span className="hint th-hint">Tell us the date, time and group size — we confirm in the chat. <TheatreDisclaimer info /></span>
+            <Link className="btn primary lg" to={booker.to("space", s)}>Book the theatre <ArrowRight size={18} className="arrow" /></Link>
+            <span className="hint th-hint">Pick the day and time here. We confirm it with you on WhatsApp. <TheatreDisclaimer info /></span>
           </div>
         </div>
       </Reveal>
@@ -294,10 +289,8 @@ function TheatreSection({ spaces, booker, compact }) {
 
 /* ═════════════════════════════ DESKTOP / TABLET ═════════════════════════════ */
 
-const heroLine = { hidden: { y: "105%" }, show: (i) => ({ y: 0, transition: { duration: 0.8, delay: 0.08 + i * 0.09, ease: [0.22, 1, 0.36, 1] } }) };
-const heroFade = { hidden: { opacity: 0, y: 14 }, show: (i) => ({ opacity: 1, y: 0, transition: { duration: 0.6, delay: 0.35 + i * 0.08, ease: [0.22, 1, 0.36, 1] } }) };
 
-function Hero({ data, onGuestBook }) {
+function Hero({ data }) {
   const { user } = useAuth();
   const site = useSite()?.site || data?.site;
   const liveHH = data?.happy_hours?.find((h) => h.live_now);
@@ -308,58 +301,55 @@ function Hero({ data, onGuestBook }) {
   ].filter(Boolean);
   return (
     <section className="home-hero topo topo-hero" aria-labelledby="hero-title">
-      <motion.div className="container home-hero-inner" initial="hidden" animate="show">
-        <NewYearStrip className="ny-strip-hero" />
-        <motion.div className="hero-kicker" variants={heroFade} custom={-2}>
-          <OpenPill site={site} />
-          {liveHH && <span className="pill ice"><Sparkles size={12} /> {liveHH.discount_percent}% off right now</span>}
-        </motion.div>
-        <h1 id="hero-title" className="hero-title">
-          <span className="eyebrow hero-place">Gaming lounge · Kadavanthra, Kochi</span>
-          <span className="line"><motion.span variants={heroLine} custom={0}>Your crew.</motion.span></span>
-          <span className="line"><motion.span variants={heroLine} custom={1}>Your screen.</motion.span></span>
-          <span className="line accent"><motion.span variants={heroLine} custom={2}><RotatingWord /></motion.span></span>
-        </h1>
-        <motion.p className="lede hero-sub" variants={heroFade} custom={0}>Kochi's friendliest gaming lounge — pick a game, choose your time, bring your people. Food &amp; drinks served to your seat.</motion.p>
-        <motion.div className="hero-cta" variants={heroFade} custom={1}>
-          {user?.role === "user" ? (
-            <Link to="/dashboard/book" className="btn primary lg">Book a session <ArrowRight size={18} className="arrow" /></Link>
-          ) : (
-            <button className="btn primary lg" onClick={onGuestBook}>Book without sign in <ArrowRight size={18} className="arrow" /></button>
-          )}
-          <Link to="/live" className="btn lg live-btn"><span className="live-dot" aria-hidden="true" /> View live café</Link>
-          {!user && <Link to="/signup" className="btn lg outline hide-md">Join free · earn points</Link>}
-        </motion.div>
-        <motion.div className="hero-meta" variants={heroFade} custom={2}>
-          {meta.map(([v, l]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}
-        </motion.div>
-        <div className="hero-scroll" aria-hidden="true"><i /> Scroll</div>
-      </motion.div>
+      <div className="container home-hero-inner">
+        <div className="hero-main">
+          <NewYearStrip className="ny-strip-hero" />
+          <div className="hero-kicker enter" style={at(190)}>
+            <OpenPill site={site} />
+            {liveHH && <span className="pill ice"><Sparkles size={12} /> {liveHH.discount_percent}% off right now</span>}
+          </div>
+          <h1 id="hero-title" className="hero-title">
+            <span className="eyebrow hero-place">Gaming lounge in Kadavanthra, Kochi</span>
+            <span className="line"><span className="line-up" style={at(80)}>Your crew.</span></span>
+            <span className="line"><span className="line-up" style={at(170)}>Your screen.</span></span>
+            <span className="line accent"><span className="line-up" style={at(260)}><RotatingWord /></span></span>
+          </h1>
+          <p className="lede hero-sub enter" style={at(350)}>Kochi's friendliest gaming lounge — pick a game, choose your time, bring your people. Food &amp; drinks served to your seat.</p>
+          <div className="hero-cta enter" style={at(430)}>
+            <Link to={bookPath(user)} className="btn primary lg">Book a session <ArrowRight size={18} className="arrow" /></Link>
+            {user ? <Link to="/games" className="btn lg outline">All games</Link> : <Link to="/signup" className="btn lg outline">Join free · earn points</Link>}
+          </div>
+          <div className="hero-meta enter" style={at(510)}>
+            {meta.map(([v, l]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}
+          </div>
+        </div>
+        <div className="hero-side enter" style={at(430)}><WalkTeaser /></div>
+      </div>
     </section>
   );
 }
 
-function Featured({ data, onWhatsApp, onBook }) {
+function Featured({ data, bookTo }) {
   return (
     <section className="container featured" aria-label="Featured">
-      <SectionHead eyebrow="Featured" title="Now showing" />
-      {data ? <HeroCarousel events={data.events || []} games={data.games || []} onWhatsApp={onWhatsApp} onBook={onBook} /> : <Skeleton h={460} r={26} />}
+      <SectionHead title="Now showing" />
+      {data ? <HeroCarousel events={data.events || []} games={data.games || []} bookTo={bookTo} /> : <Skeleton h={460} r={26} />}
     </section>
   );
 }
 
 function CategoryMarquee({ categories }) {
-  if (!categories?.length) return null;
-  const row = [...categories, ...categories];
+  const belt = useOnScreen();
+  const row = [...(categories || []), ...(categories || [])]; // twice, so the belt can go round without a gap
   return (
-    <div className="marquee" aria-label="Game categories">
-      <motion.div className="row" style={{ gap: 12, width: "max-content" }} animate={{ x: ["0%", "-50%"] }} transition={{ duration: 45, repeat: Infinity, ease: "linear" }}>
+    <div className="marquee" ref={belt} aria-label="Game categories" hidden={!row.length}>
+      <div className="row marquee-row">
         {row.map((c, i) => (
-          <Link key={i} to={`/games?category=${c.slug}`} className="pill" style={{ padding: "10px 16px", fontSize: 14, background: "var(--surface)" }} tabIndex={i >= categories.length ? -1 : 0}>
+          <Link key={i} to={`/games?category=${c.slug}`} className="pill" style={{ padding: "10px 16px", fontSize: 14, background: "var(--surface)" }} tabIndex={i >= categories.length ? -1 : 0} aria-hidden={i >= categories.length || undefined}>
             <LucideIcon name={c.icon} size={16} style={{ color: "var(--primary)" }} /> {c.name}
           </Link>
         ))}
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -373,9 +363,8 @@ export function MemberCTA({ compact }) {
         <div aria-hidden="true" className="member-orb" />
         <div className="member-grid">
           <div>
-            <div className="eyebrow">Members play better</div>
-            <h2 style={{ fontSize: compact ? 26 : "clamp(28px, 4.5vw, 46px)", marginTop: 10 }}>Sign in before you book.<br /><span className="gradient-text">Unlock rewards.</span></h2>
-            <p className="text-2" style={{ marginTop: 12, maxWidth: 460 }}>It takes 30 seconds. Earn loyalty points on every session, get e-tickets by email and the best offers first.</p>
+            <h2 style={{ fontSize: compact ? 26 : "clamp(28px, 4.5vw, 46px)" }}>Get points every time you play</h2>
+            <p className="text-2" style={{ marginTop: 12, maxWidth: 460 }}>A free account takes 30 seconds. Your e-tickets arrive by email, and you hear about offers first.</p>
             <div className="row wrap" style={{ gap: 10, marginTop: 20 }}>
               <Link to="/signup" className="btn primary lg">Create free account <ArrowRight size={18} /></Link>
               <Link to="/login" className="btn lg">I have an account</Link>
@@ -399,30 +388,31 @@ export function MemberCTA({ compact }) {
   );
 }
 
-function DesktopHome({ data, booker }) {
+function DesktopHome({ data, booker, stage }) {
+  useLaidOut(".home-sec", !!data && stage >= 3);
   const [cat, setCat] = useState("all");
   const games = (data?.games || []).filter((g) => cat === "all" || g.category === cat);
   const usedCats = (data?.categories || []).filter((c) => c.games_count > 0);
-  const firstGame = data?.games?.[0];
   const hasEvents = data?.events?.length > 0;
   return (
     <>
-      <Hero data={data} onGuestBook={() => (firstGame ? booker.open("game", firstGame, { guest: true }) : document.getElementById("games")?.scrollIntoView({ behavior: "smooth" }))} />
-      <Featured data={data} onWhatsApp={booker.whatsapp} onBook={(k, it) => booker.open(k, it, { guest: true })} />
+      <Hero data={data} />
+      <Featured data={data} bookTo={booker.to} />
       <div className="container" style={{ marginTop: 28 }}><SiteStats /></div>
 
+      {stage > 0 && <>
       {/* 1 — Events take priority when there are any */}
       {hasEvents && (
         <section className="container home-sec" id="events">
-          <SectionHead eyebrow="Happening soon" title={<>Events & <span className="gradient-text">tournaments</span></>} sub="Limited seats. Big screens. Bragging rights."
+          <SectionHead title="Events & tournaments" sub="Seats are limited, so grab yours early."
             action={<Link to="/events" className="btn sm">All events <ArrowRight size={14} /></Link>} />
-          <div className="event-grid">{data.events.slice(0, 3).map((e, i) => <EventCard key={e.id} e={e} booker={booker} big={i === 0} />)}</div>
+          <div className="event-grid">{data.events.slice(0, 3).map((e, i) => <EventCard key={e.id} e={e} booker={booker} big={i === 0 && data.events.length !== 2} />)}</div>
         </section>
       )}
 
       {/* 2 — Games with details */}
       <section className="container home-sec" id="games">
-        <SectionHead eyebrow="Play" title="Pick your game" sub="Every setup is cleaned, charged and ready. Prices are per player, per hour."
+        <SectionHead title="Pick your game" sub="Every setup is cleaned, charged and ready. Prices are per player, per hour."
           action={<Link to="/games" className="btn sm">See all <ArrowRight size={14} /></Link>} />
         {usedCats.length > 1 && (
           <div className="chips" style={{ marginBottom: 14 }}>
@@ -431,16 +421,18 @@ function DesktopHome({ data, booker }) {
           </div>
         )}
         {!data ? <div className="card-grid">{[1, 2, 3, 4].map((i) => <Skeleton key={i} h={340} r={26} />)}</div>
-          : games.length ? <motion.div layout className="card-grid">{games.slice(0, 8).map((g, i) => <GameCard key={g.id} g={g} booker={booker} i={i} />)}</motion.div>
+          : games.length ? <div className="card-grid">{games.slice(0, 8).map((g, i) => <GameCard key={g.id} g={g} booker={booker} i={i} />)}</div>
           : <p className="muted">Games are being set up — check back very soon!</p>}
       </section>
 
       <CategoryMarquee categories={data?.categories} />
+      </>}
 
+      {stage > 1 && <>
       {/* 3 — Happy hours */}
       {data?.happy_hours?.length > 0 && (
         <section className="container home-sec" id="happy-hours">
-          <SectionHead eyebrow="Save more" title={<>Happy <span className="gradient-text">hours</span></>} sub="Discounts apply automatically when you book inside these windows." />
+          <SectionHead title="Happy hours" sub="Book inside these hours and the discount comes off by itself." />
           <Reveal className="card" style={{ padding: 20, marginBottom: 18 }}>
             <HappyHourTimeline items={data.happy_hours} open={data.site.open_hour} close={data.site.close_hour} />
           </Reveal>
@@ -451,7 +443,7 @@ function DesktopHome({ data, booker }) {
       {/* 4 — Combo packs + WhatsApp */}
       {data?.combos?.length > 0 && (
         <section className="container home-sec" id="combos">
-          <SectionHead eyebrow="Bundles" title={<>Combo <span className="gradient-text">packs</span></>} sub="More play, more snacks, less spend — for squads, dates and birthdays."
+          <SectionHead title="Combo packs" sub="Game time and snacks in one price, for dates, squads and birthdays."
             action={<a className="btn whatsapp sm" target="_blank" rel="noopener noreferrer" href={whatsappLink(COMBO_TEXT, data.site.whatsapp)}><MessageCircle size={14} /> Ask on WhatsApp</a>} />
           <div className="card-grid">{data.combos.map((c, i) => <ComboCard key={c.id} c={c} booker={booker} i={i} />)}</div>
         </section>
@@ -460,12 +452,14 @@ function DesktopHome({ data, booker }) {
       {/* 5 — Food & drinks (menu only — order at the counter or on WhatsApp) */}
       {data?.menu?.length > 0 && (
         <section className="container home-sec" id="food">
-          <SectionHead eyebrow="Food & drinks" title={<>Fuel up while <span className="gradient-text">you play</span></>} sub="Burgers, loaded fries, mojitos and shakes — served to your seat. Order at the counter or on WhatsApp."
+          <SectionHead title="Food & drinks" sub="Burgers, loaded fries, mojitos and shakes, served to your seat. Order at the counter or on WhatsApp."
             action={<Link to="/menu" className="btn sm">Full menu <ArrowRight size={14} /></Link>} />
           <MenuBoard items={data.menu} whatsapp={data.site?.whatsapp} limit={8} />
         </section>
       )}
+      </>}
 
+      {stage > 2 && <>
       {/* 6 — Private mini theatre (rent the whole room) */}
       <TheatreSection spaces={data?.spaces} booker={booker} />
 
@@ -487,6 +481,7 @@ function DesktopHome({ data, booker }) {
           </Link>
         </Reveal>
       </section>
+      </>}
     </>
   );
 }
@@ -511,25 +506,26 @@ function MobileSection({ title, action, children }) {
 
 function MobileEvent({ e, booker }) {
   return (
-    <motion.div whileTap={{ scale: 0.98 }} className="m-event" role="listitem">
+    <div className="m-event tap" role="listitem">
       <Link to={`/events/${e.id}`}>
         <ItemArt item={e} icon="trophy" ratio="16/9" radius={20}>
           <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,transparent 35%,rgb(var(--scrim) / .85))" }} />
           <div className="m-date"><b>{new Date(e.date + "T00:00").getDate()}</b><span>{fmtDate(e.date, { month: "short" })}</span></div>
           <div style={{ position: "absolute", left: 14, right: 14, bottom: 12, color: "#fff" }}>
             <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 19, lineHeight: 1.15 }}>{clean(e.title)}</div>
-            <div style={{ fontSize: 12.5, opacity: 0.85, marginTop: 4 }}><Clock size={12} style={{ verticalAlign: -2 }} /> {fmtTime(e.start_time)} · {inr(e.price)}/player · {e.seats_left} seats left</div>
+            <div style={{ fontSize: 12.5, opacity: 0.85, marginTop: 4 }}><Clock size={12} style={{ verticalAlign: -2 }} /> {fmtTime(e.start_time)} · {inr(e.price)}/player · {plural(e.seats_left, "seat")} left</div>
           </div>
         </ItemArt>
       </Link>
-      <button className="btn primary sm block" style={{ marginTop: 10 }} onClick={() => booker.open("event", e, { guest: true })}><Trophy size={14} /> Grab a seat</button>
-    </motion.div>
+      {e.seats_left > 0 ? <Link className="btn primary block" style={{ marginTop: 10 }} to={booker.to("event", e)}><Trophy size={15} /> Grab a seat</Link>
+        : <button className="btn block" style={{ marginTop: 10 }} disabled>Sold out</button>}
+    </div>
   );
 }
 
-function MobileGame({ g, booker, member }) {
+function MobileGame({ g, booker }) {
   return (
-    <motion.div whileTap={{ scale: 0.98 }} className="m-game card" role="listitem">
+    <div className="m-game card tap" role="listitem">
       <Link to={`/games/${g.id}`}><ItemArt item={g} ratio="4/3" radius={16}>{g.featured && <span className="pill" style={{ position: "absolute", top: 8, right: 8, background: "var(--lime)", color: "var(--on-lime)", border: 0 }}><Zap size={11} /> Hot</span>}</ItemArt></Link>
       <div style={{ padding: "10px 4px 2px" }}>
         <b style={{ fontSize: 15, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{clean(g.title)}</b>
@@ -538,12 +534,12 @@ function MobileGame({ g, booker, member }) {
           <b style={{ fontSize: 14 }}>{inr(g.default_rate)}<span className="hint">/hr</span></b>
         </div>
       </div>
-      <button className="btn primary sm block" style={{ marginTop: 8 }} onClick={() => booker.open("game", g, { guest: !member })}>{member ? "Book" : "Book now"}</button>
-    </motion.div>
+      <Link className="btn primary block" style={{ marginTop: 8 }} to={booker.to("game", g)} aria-label={`Book ${clean(g.title)}`}>Book</Link>
+    </div>
   );
 }
 
-function MobileHome({ data, booker }) {
+function MobileHome({ data, booker, stage }) {
   const { user } = useAuth();
   const member = user?.role === "user";
   const [cat, setCat] = useState("all");
@@ -557,7 +553,7 @@ function MobileHome({ data, booker }) {
   const site = useSite()?.site || data?.site;
   const nextEvent = data?.events?.[0];
   const nextHH = data?.happy_hours?.find((h) => !h.live_now);
-  const quickBook = () => data?.games?.[0] && booker.open("game", data.games[0], { guest: !member });
+  const bookTo = bookPath(user);
   return (
     <div className="m-home">
       <header className="m-top">
@@ -568,39 +564,34 @@ function MobileHome({ data, booker }) {
       <MobileMenu open={menu} onClose={() => setMenu(false)} />
 
       <section className="m-hero topo topo-hero" aria-labelledby="m-hero-title">
-        <motion.div initial="hidden" animate="show">
+        <div>
           <NewYearStrip className="ny-strip-m" />
-          <motion.div className="hint" variants={heroFade} custom={-4}>{greet}{user ? `, ${user.first_name || "player"}` : ""}</motion.div>
+          {user && <div className="hint enter" style={at(30)}>{greet}, {user.first_name || "player"}</div>}
           <h1 id="m-hero-title">
-            <span className="eyebrow hero-place">Gaming lounge · Kadavanthra, Kochi</span>
-            <span className="hero-title-line" style={{ display: "block", overflow: "hidden" }}><motion.span style={{ display: "inline-block" }} variants={heroLine} custom={0}>Ready to</motion.span></span>
-            <span className="rotating" style={{ overflow: "hidden" }}><motion.span style={{ display: "inline-block" }} variants={heroLine} custom={1}><RotatingWord />?</motion.span></span>
+            <span className="eyebrow hero-place">Gaming lounge in Kadavanthra, Kochi</span>
+            <span className="hero-title-line" style={{ display: "block", overflow: "hidden" }}><span className="line-up" style={at(80)}>Ready for</span></span>
+            <span className="rotating" style={{ overflow: "hidden" }}><span className="line-up" style={at(170)}><RotatingWord />?</span></span>
           </h1>
-          <motion.p variants={heroFade} custom={-3}>Kochi's friendliest gaming lounge — pick a game, choose your time, bring your people.</motion.p>
-          <motion.div className="row wrap" style={{ gap: 6, marginTop: 14 }} variants={heroFade} custom={-2}>
+          <p className="enter" style={at(110)}>Kochi's friendliest gaming lounge — pick a game, choose your time, bring your people.</p>
+          <div className="row wrap enter" style={{ gap: 6, marginTop: 14, ...at(190) }}>
             <OpenPill site={site} />
             {liveHH && <span className="pill ice"><Sparkles size={12} /> {liveHH.title} −{liveHH.discount_percent}%</span>}
-          </motion.div>
-          <motion.div className="m-hero-cta" variants={heroFade} custom={-1}>
-            <button type="button" className="btn primary" onClick={quickBook}>{member ? "Book a session" : "Book now"} <ArrowRight size={17} className="arrow" /></button>
+          </div>
+          <div className="m-hero-cta enter" style={at(270)}>
+            <Link to={bookTo} className="btn primary">Book a session <ArrowRight size={17} className="arrow" /></Link>
             {user ? <Link to="/games" className="btn outline">All games</Link> : <Link to="/login" className="btn outline">Sign in</Link>}
-          </motion.div>
-          <motion.div variants={heroFade} custom={0}>
-            <Link to="/live" className="m-live-strip">
-              <span className="live-dot" aria-hidden="true" />
-              <span><b>Track live status</b><small>See which PS5s, the pool table and theatre are free right now</small></span>
-              <ArrowRight size={18} />
-            </Link>
-          </motion.div>
-        </motion.div>
+          </div>
+          <div className="enter" style={at(350)}><WalkTeaser small /></div>
+        </div>
       </section>
 
       <StoryBubbles cats={usedCats} />
       <div style={{ padding: "14px 16px 0" }}><TonightBoard site={site} liveHH={liveHH} nextEvent={nextEvent} nextHH={nextHH} /></div>
       <div style={{ padding: "12px 16px 0" }}><SiteStats compact /></div>
-      <Bento onBook={quickBook} member={member} liveHH={liveHH} eventsCount={data?.events?.length} />
-      {data ? <div style={{ padding: "16px 16px 0" }}><HeroCarousel compact events={data.events || []} games={data.games || []} onWhatsApp={booker.whatsapp} onBook={(k, it) => booker.open(k, it, { guest: !member })} /></div> : null}
+      <Bento bookTo={bookTo} member={member} liveHH={liveHH} eventsCount={data?.events?.length} />
+      {data ? <div style={{ padding: "16px 16px 0" }}><HeroCarousel compact events={data.events || []} games={data.games || []} bookTo={booker.to} /></div> : null}
 
+      {stage > 0 && <>
       {data?.events?.length > 0 && (
         <MobileSection title="Happening soon" action={<Link to="/events" className="see-all">See all</Link>}>
           <Rail label="Events">{data.events.map((e) => <MobileEvent key={e.id} e={e} booker={booker} />)}</Rail>
@@ -614,9 +605,11 @@ function MobileHome({ data, booker }) {
             {usedCats.map((c) => <button key={c.id} className={`pill ${cat === c.id ? "ice" : ""}`} onClick={() => setCat(c.id)}><LucideIcon name={c.icon} size={13} /> {c.name}</button>)}
           </div>
         )}
-        {!data ? <div style={{ padding: "0 16px" }}><Skeleton h={220} /></div> : <Rail label="Games">{games.map((g) => <MobileGame key={g.id} g={g} booker={booker} member={member} />)}</Rail>}
+        {!data ? <div style={{ padding: "0 16px" }}><Skeleton h={220} /></div> : <Rail label="Games">{games.map((g) => <MobileGame key={g.id} g={g} booker={booker} />)}</Rail>}
       </MobileSection>
+      </>}
 
+      {stage > 1 && <>
       {data?.menu?.length > 0 && (
         <MobileSection title="Food & drinks" action={<Link to="/menu" className="see-all">Menu</Link>}>
           <Rail label="Food and drinks">{[...data.menu].sort((x, y) => y.popular - x.popular).slice(0, 10).map((m) => <MobileFood key={m.id} m={m} />)}</Rail>
@@ -639,7 +632,7 @@ function MobileHome({ data, booker }) {
                 <b style={{ fontSize: 17, display: "block", marginTop: 10 }}>{clean(c.title)}</b>
                 <div className="hint">{c.duration_hours}h · up to {c.max_players} players</div>
                 <div className="row" style={{ alignItems: "baseline", gap: 8, marginTop: 8 }}><span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 24 }}>{inr(c.price)}</span>{c.original_price && <s className="hint">{inr(c.original_price)}</s>}</div>
-                <button className="btn primary sm block" style={{ marginTop: 10 }} onClick={() => booker.open("combo", c, { guest: !member })}>Book this pack</button>
+                <Link className="btn primary block" style={{ marginTop: 10 }} to={booker.to("combo", c)}>Book this pack</Link>
               </div>
             ))}
           </Rail>
@@ -647,7 +640,9 @@ function MobileHome({ data, booker }) {
       )}
 
       <section className="m-sec" style={{ padding: "0 16px" }}><TheatreSection spaces={data?.spaces} booker={booker} compact /></section>
+      </>}
 
+      {stage > 2 && <>
       <section className="m-sec" style={{ padding: "0 16px" }}><ReviewsTeaser compact /></section>
       <section className="m-sec" style={{ padding: "0 16px" }}><VisitInfo compact /></section>
       <section className="m-sec" style={{ padding: "0 16px" }}><MemberCTA compact /></section>
@@ -659,23 +654,25 @@ function MobileHome({ data, booker }) {
         </Link>
       </section>
       <p className="hint" style={{ textAlign: "center", padding: "6px 16px 0" }}><CalendarDays size={12} style={{ verticalAlign: -1 }} /> Book up to {data?.site?.max_days_ahead || 30} days ahead</p>
+      </>}
     </div>
   );
 }
 
 /* ═════════════════════════════ PAGE ═════════════════════════════ */
 export default function Home() {
-  const data = useHomeData();
-  const { hash } = useLocation();
-  useEffect(() => {
-    if (!hash || !data) return;
-    const t = setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" }), 250);
-    return () => clearTimeout(t);
-  }, [hash, data]);
+  const data = useHome();
+  const { hash, key } = useLocation(), ready = !!data, here = useRef(false);
+  useEffect(() => { // links like /#theatre: straight there on arrival, gliding when the page is open already
+    if (!ready) return;
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: here.current ? "smooth" : "instant", block: "start" });
+    here.current = true;
+  }, [hash, key, ready]);
   const booker = useBooker();
   const mobile = useIsMobile();
+  const stage = useStages(3, !!hash);
   useSeo({ ...pageMeta("/", data?.site), jsonLd: [businessLd(data?.site), websiteLd()] });
-  useEffect(() => {
+  useLayoutEffect(() => { // before the page is painted: the phone version has its own header, and nothing may jump
     document.documentElement.classList.toggle("m-home-on", mobile);
     // The hero draws its own line composition, so the fixed page-wide lines are hidden on the home page.
     document.documentElement.classList.add("home-on");
@@ -683,7 +680,7 @@ export default function Home() {
   }, [mobile]);
   return (
     <>
-      {mobile ? <MobileHome data={data} booker={booker} /> : <DesktopHome data={data} booker={booker} />}
+      {mobile ? <MobileHome data={data} booker={booker} stage={stage} /> : <DesktopHome data={data} booker={booker} stage={stage} />}
       {booker.el}
     </>
   );

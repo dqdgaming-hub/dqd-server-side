@@ -3,15 +3,23 @@
 * Visitor  = one browser/device (anonymous id kept in localStorage), linked to the account when signed in.
 * visits   = sessions (a new one starts after 30 minutes of quiet); page_views = every page opened.
 * VisitStat keeps a tiny per-day tally (views, unique visitors, new visitors) for the admin chart.
+* Page views arrive in batches (hub/express.py collects them for two seconds), or one by one from signed-in people.
 
 Public counters (visitors, bookings, happy customers) are real numbers from the database plus the optional
 "before the website" starting numbers the admin can set in Settings. Nothing is invented.
 """
+import logging
+from collections import Counter
 from datetime import timedelta
 
 from django.core.cache import cache
+from django.db import connection, transaction
 from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
+
+from hub.services.net import device_of
+
+logger = logging.getLogger("hub")
 
 SESSION_GAP = timedelta(minutes=30)
 ONLINE_WINDOW = timedelta(minutes=5)
@@ -19,15 +27,97 @@ STATS_KEY = "pub:stats"
 STATS_TTL = 120
 
 
-def record(created, prev_seen):
-    """Add one page view to today's tally (and one unique visitor if this browser is new today)."""
-    from hub.models import VisitStat
+def touch(vid, ip, user_agent, data=None, user=None, view=True):
+    """Save what we know about this browser. view=True counts a page view (and a new session after 30 quiet minutes).
+    Returns (visitor or None, first time ever, first time today)."""
+    from hub.models import Visitor
 
-    today = timezone.localdate()
-    stat, _ = VisitStat.objects.get_or_create(date=today)
-    first_today = created or (prev_seen is not None and timezone.localtime(prev_seen).date() != today)
-    VisitStat.objects.filter(pk=stat.pk).update(
-        views=F("views") + 1, visitors=F("visitors") + (1 if first_today else 0), new_visitors=F("new_visitors") + (1 if created else 0))
+    vid, data = str(vid or "")[:64], data or {}
+    if not vid:
+        return None, False, False
+    info = device_of(user_agent)
+    ref = str(data.get("referrer") or "")[:255]
+    if not ref.startswith(("http://", "https://")):
+        ref = ""
+    v, new = Visitor.objects.get_or_create(
+        visitor_id=vid, defaults={"ip": ip, **info, "first_path": str(data.get("last_path") or "")[:255], "referrer": ref})
+    first_today = new or timezone.localtime(v.updated_at).date() != timezone.localdate()
+    if not new and view:
+        if timezone.now() - v.updated_at > SESSION_GAP:
+            v.visits += 1
+        v.page_views += 1
+    v.referrer = v.referrer or ref
+    v.ip = ip
+    for k, val in info.items():
+        setattr(v, k, val)
+    for k in ("screen", "language", "timezone", "last_path"):
+        if data.get(k):
+            setattr(v, k, str(data[k])[: Visitor._meta.get_field(k).max_length])
+    if "@" in str(data.get("browser_email") or ""):
+        v.browser_email = str(data["browser_email"])[:254]
+    if user:
+        v.user = user
+    v.save()
+    return v, new, first_today
+
+
+def save(views):
+    """Write page views: visitor rows, today's tallies and the activity log, all in one transaction however many there are.
+    Each view is (ip, user agent, what the browser sent, signed-in user or None)."""
+    from hub.models import ActivityLog, VisitStat
+    from hub.services import viewcounts
+
+    tally, pages, lines = Counter(), Counter(), []
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL synchronous_commit TO OFF")  # only counters and log lines: don't wait for the disk
+        # Always in the same order, so that two batches can't block each other.
+        for ip, user_agent, data, user in sorted(views, key=lambda v: str(v[2].get("visitor_id") or "")):
+            path = str(data.get("last_path") or "")[:200] or "/"
+            meta = {}
+            # A visitor id exists only after the visitor accepted tracking on the cookie banner.
+            v, new, first_today = touch(data.get("visitor_id"), ip, user_agent, data, user)
+            if v:
+                meta["visitor_id"] = v.visitor_id
+                tally.update(views=1, visitors=int(first_today), new_visitors=int(new))
+                page = viewcounts.normalize_path(path)
+                if page:
+                    pages[page] += 1
+            if data.get("referrer"):
+                meta["referrer"] = str(data["referrer"])[:200]
+            if v and v.page_views <= 1:
+                meta["first_visit"] = True
+            lines.append(ActivityLog(
+                actor=user, actor_label=(f"{user.full_name} ({user.role})" if user else "Visitor")[:200], action="page_view",
+                category="visit", target=path, meta=meta, ip=ip, user_agent=user_agent[:300]))
+        if tally:
+            today, add = timezone.localdate(), {k: F(k) + n for k, n in tally.items()}
+            if not VisitStat.objects.filter(date=today).update(**add):  # the first view of the day
+                VisitStat.objects.get_or_create(date=today)
+                VisitStat.objects.filter(date=today).update(**add)
+        for page, n in sorted(pages.items()):
+            viewcounts.bump("page", page, n)
+        ActivityLog.objects.bulk_create(lines)
+
+
+def save_collected(views, opened):
+    """What the express lane collected in the last seconds: page views and opened games / events ((kind, id, visitor id)).
+    Something odd in one of them must not cost the others, so after an error they are saved one at a time."""
+    from hub.services import viewcounts
+
+    try:
+        if views:
+            save(views)
+    except Exception:
+        if len(views) == 1:
+            logger.exception("page view not counted")
+        else:
+            for v in views:
+                save_collected([v], [])
+    for item in opened:
+        try:
+            viewcounts.count_item(*item)
+        except Exception:
+            logger.exception("opened game or event not counted")
 
 
 def email_of(v):

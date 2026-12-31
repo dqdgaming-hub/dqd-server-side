@@ -164,10 +164,10 @@ class FirewallMiddleware:
 
         minute = timezone.now().strftime("%Y%m%d%H%M")
         key = f"fw:rate:{ip}:{minute}"
-        cache.add(key, 0, 90)
         try:
             n = cache.incr(key)
-        except ValueError:
+        except ValueError:  # the first request of this minute
+            cache.add(key, 1, 90)
             n = 1
         if n > settings.FIREWALL_RATE_PER_MIN:
             if n == settings.FIREWALL_RATE_PER_MIN + 1:

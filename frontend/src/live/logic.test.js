@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in test runner — no extra dependencies)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowedActions, fmtDuration, liveSocketUrl, matchesFilter, overallText, sessionSeconds, statusLabel, summarize } from "./logic.js";
+import { allowedActions, fmtDuration, liveSocketUrl, matchesFilter, overallText, sessionSeconds, shortName, statusLabel, statusWord, summarize } from "./logic.js";
 
 const st = (code, kind, status, extra = {}) => ({ code, kind, status, players: 0, modes: [], ...extra });
 const floor = [
@@ -12,6 +12,21 @@ const floor = [
   st("POOL-01", "pool", "available"),
   st("KITCHEN-01", "kitchen", "occupied"),
 ];
+
+test("a place in a few words, with the time left", () => {
+  const now = Date.parse("2026-12-31T14:00:00Z"), busy = (min) => st("PS5-01", "ps5", "occupied", { expected_free_at: new Date(now + min * 60000).toISOString() });
+  assert.equal(statusWord(st("PS5-01", "ps5", "available"), now), "Free now");
+  assert.equal(statusWord(busy(41.5), now), "Free in 42 min");
+  assert.equal(statusWord(busy(60), now), "Free in 1h");
+  assert.equal(statusWord(busy(95), now), "Free in 1h 35m");
+  assert.equal(statusWord(busy(-3), now), "In use", "running late: no made-up time");
+  assert.match(statusWord(st("PS5-03", "ps5", "reserved", { starts_at: "2026-12-31T14:30:00Z" }), now), /^Booked 8:00\s?pm$/i, "Kochi time");
+  assert.equal(statusWord(st("POOL-01", "pool", "available", { frozen: true }), now), "Back soon");
+  assert.equal(statusWord(st("KITCHEN-01", "kitchen", "occupied"), now), "Busy");
+  assert.equal(shortName({ code: "PS5-02", kind: "ps5", name: "PS5 Station 2" }), "PS5 2");
+  assert.equal(shortName({ code: "STREAM-01", kind: "stream", name: "Private Screening Room" }), "Theatre");
+  assert.equal(shortName({ code: "POOL-01", kind: "pool", name: "Pool Table" }), "Pool Table");
+});
 
 test("summary counts only places visitors can use", () => {
   const s = summarize(floor);
