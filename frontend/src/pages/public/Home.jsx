@@ -422,7 +422,10 @@ function DesktopHome({ data, booker, stage }) {
         )}
         {!data ? <div className="card-grid">{[1, 2, 3, 4].map((i) => <Skeleton key={i} h={340} r={26} />)}</div>
           : games.length ? <div className="card-grid">{games.slice(0, 8).map((g, i) => <GameCard key={g.id} g={g} booker={booker} i={i} />)}</div>
-          : <p className="muted">Games are being set up — check back very soon!</p>}
+          : <div className="card pad" style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", justifyContent: "space-between" }}>
+              <p className="muted" style={{ margin: 0 }}>The game list is being updated. PS5, racing simulator, pool: tell us what you want to play.</p>
+              <Link to="/book" className="btn primary">Ask for a slot</Link>
+            </div>}
       </section>
 
       <CategoryMarquee categories={data?.categories} />

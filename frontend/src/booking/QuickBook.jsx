@@ -50,9 +50,9 @@ function PickStep({ catalog, kind, setKind, onPick, site }) {
   if (!catalog) {
     return <div className="qb-items" aria-busy="true">{[1, 2, 3, 4].map((i) => <div key={i} className="skeleton" style={{ height: 96, borderRadius: 20 }} />)}</div>;
   }
-  const kinds = KINDS.filter((k) => catalog[k.value]?.length);
-  if (!kinds.length) return <NothingYet site={site} />;
+  const kinds = KINDS.filter((k) => k.value === "game" || catalog[k.value]?.length); // games always: without a list people can ask for one
   const now = kinds.some((k) => k.value === kind) ? kind : kinds[0].value;
+  const asking = now === "game" && !catalog.game?.length;
   const list = catalog[now];
   const cats = now === "game" ? catalog.categories.filter((c) => list.some((g) => g.category === c.id)) : [];
   const needle = q.trim().toLowerCase();
@@ -81,7 +81,7 @@ function PickStep({ catalog, kind, setKind, onPick, site }) {
       {list.length > 10 && (
         <div className="input-wrap"><Search size={17} /><input className="input" type="search" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by name" /></div>
       )}
-      {!shown.length ? <p className="muted">Nothing matches that. <button type="button" className="btn sm ghost" onClick={() => { setQ(""); setCat("all"); }}>Show all</button></p> : (
+      {asking ? <AskForGames site={site} room={!catalog.space?.length} /> : !shown.length ? <p className="muted">Nothing matches that. <button type="button" className="btn sm ghost" onClick={() => { setQ(""); setCat("all"); }}>Show all</button></p> : (
         <div className="qb-items">
           {shown.map((it) => (
             <button key={it.id} type="button" className="qb-item" onClick={() => onPick(now, it)}>
@@ -102,11 +102,11 @@ function PickStep({ catalog, kind, setKind, onPick, site }) {
   );
 }
 
-/** Nothing published to book online yet: people can still ask for what they want. */
-function NothingYet({ site }) {
+/** No games to book online yet: people can still ask for what they want. `room`: the theatre isn't in the lists either. */
+function AskForGames({ site, room }) {
   const wa = site?.whatsapp || CONTACT.whatsapp;
   const phone = site?.phone || CONTACT.phone;
-  const asks = [["PlayStation 5", Gamepad2], ["Racing simulator", CircleDot], ["Pool table", Trophy], ["Private theatre", Clapperboard]];
+  const asks = [["PlayStation 5", Gamepad2], ["Racing simulator", CircleDot], ["Pool table", Trophy], ...(room ? [["Private theatre", Clapperboard]] : [])];
   return (
     <div className="qb-ask">
       <p className="text-2">Tell us what you want to play and we'll hold it for you. Tap one to open WhatsApp.</p>

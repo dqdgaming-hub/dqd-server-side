@@ -140,8 +140,10 @@ export function CatalogPage({ kind }) {
         <div className="grid" style={{ gridTemplateColumns: grid }}>{[1, 2, 3].map((i) => <Skeleton key={i} h={360} r={26} />)}</div>
       ) : kind === "game" && view === "categories" && items.length ? (
         <GameCategories items={items} cats={cats} booker={booker} open={open} setOpen={setOpen} />
+      ) : kind === "game" && !items.length ? (
+        <Empty icon="Gamepad2" title="The game list is being updated" action={<Link to="/book" className="btn primary">Ask for a slot</Link>}>PS5, racing simulator, pool: tell us what you want to play and we'll hold it for you.</Empty>
       ) : !list.length ? (
-        <Empty icon={kind === "event" ? "CalendarX" : "Gamepad2"} title={`No ${m.noun} right now`}>New ones drop often — follow us on WhatsApp or check back soon.</Empty>
+        <Empty icon={kind === "event" ? "CalendarX" : "Gamepad2"} title={`No ${m.noun} right now`} action={<Link to="/book" className="btn">Book a session</Link>}>New ones drop often — follow us on WhatsApp or check back soon.</Empty>
       ) : (
         <div className="grid" style={{ gridTemplateColumns: grid, gap: 20 }}>
           {list.map((it, i) =>
